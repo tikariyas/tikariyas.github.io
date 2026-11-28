@@ -673,6 +673,18 @@ let approvedSearch = '';
 let revokedListExpanded = false;
 let residualListExpanded = false;
 let residualSearch = '';
+let songIdMgrExpanded = false;
+let songIdMgrMode = 'shift'; // 'shift' | 'single' | 'reuse'
+let songIdMgrShiftScope = 'first_gap'; // 'first_gap' | 'from_id' | 'from_date' | 'all'
+let songIdMgrFromId = '';
+let songIdMgrFromDate = '';
+let songIdMgrStartNum = '';
+let songIdMgrSingleSearch = '';
+let songIdMgrSelectedIdx = -1;
+let songIdMgrNewId = '';
+let songIdMgrSwapDup = false;
+let songIdMgrReuseLimit = '';
+let songIdMgrPlan = null;
 let selectedSingerFilter = '';
 let searchSongKeyword = '';
 
@@ -699,8 +711,10 @@ async function load(){
       else{const b=await getDoc(doc(fs,'pub','songs'));SONGS=b.exists()?(b.data().json?JSON.parse(b.data().json):(b.data().list||[])):[]}
 
       const existingIds = new Set(SONGS.map(r => r[0]));
+      const existingSig = new Set(SONGS.map(r => `${normDate(r[1])}|${canonSinger(r[2])}|${String(r[3]||'').trim().toUpperCase()}`));
       NOV16_SONGS.forEach(row => {
-        if (!existingIds.has(row[0])) SONGS.push(row);
+        const sig = `${normDate(row[1])}|${canonSinger(row[2])}|${String(row[3]||'').trim().toUpperCase()}`;
+        if (!existingIds.has(row[0]) && !existingSig.has(sig)) SONGS.push(row);
       });
 
       const removedSet = getRemovedSingersSet();
@@ -5482,10 +5496,13 @@ function vAdm(){
     ` : `<p class="m" style="margin:4px 0 0">Tap "Expand List" to permanently delete residual or trial singers one by one${removedList.length ? ` (${removedList.length} already removed)` : ''}.</p>`}
   </div>` : '';
 
+  const songIdMgrCard = effSuper() ? renderSongIdManagerCard() : '';
+
   return `${EDU?vEdU():''}${effSuper()?`<div class="c"><b>Publish Data / Restore Master Backup</b><p class="m">${PUB?'Last updated: '+e(PUB.ts||''):'Nothing published yet.'} (${SONGS.length} songs). Upload any timestamped <code>SFH_Master_Backup_*.json</code> file here to restore all data even after a full flush.</p>
 <label class="up">Choose Master Backup or Host JSON File<input type="file" accept=".json,application/json" hidden onchange="pubUp(this)"></label></div>`:''}
 ${mergeCard}
 ${residualCard}
+${songIdMgrCard}
 ${effSuper()?`<div class="c"><b>Zoom link</b><input id="zl" style="width:100%" value="${e(CONF.zoom||'')}"><p style="margin-top:10px"><button onclick="saveZ()">Save link</button></p></div>`:''}
 <div class="c"><b>Festival greetings</b><select id="gf" onchange="fillFest(this.value)"><option value="">Choose a festival…</option>${FEST.map((f,i)=>`<option value="${i}">${e(f.t)}</option>`).join('')}</select><input id="gt" placeholder="Title" style="width:100%;margin-top:8px"><input id="gh" placeholder="Hindi / Marathi line (optional)" style="width:100%;margin-top:8px"><textarea id="gx" rows="3" placeholder="Message" style="width:100%;margin-top:8px"></textarea><div class="f"><label>Show from<input type="date" id="gfrom" value="${tdy()}"></label><label>Show until<input type="date" id="gto" value="${tdy()}"></label></div><p style="margin-top:10px"><button class="pri" onclick="addGreet()">Add greeting</button> <button onclick="prevGreet()">Preview</button></p>${GRT.length?GRT.slice().sort((a,b)=>a.from<b.from?1:-1).map(g=>`<p style="margin:6px 0"><b>${e(g.title)}</b> <span class="m">${fd(g.from)} – ${fd(g.to)}</span> <button onclick="delGreet('${e(g.id)}')">Delete</button></p>`).join(''):'<p class="m">No greetings added yet. The Diwali greeting for 5 to 12 Nov 2026 is built in.</p>'}</div>
 <div class="c"><b>Songs declared by participants</b><div class="f"><input type="date" value="${PD||tdy()}" onchange="setPD(this.value)"></div>${PL.length?PL.map((p,i)=>`<p style="margin:6px 0"><b>${i+1}. ${e(p.singer)}</b> <span class="m">${fdt(p.ts)}</span><br>${(p.songs||[]).map(x=>e(x)).join(' / ')}</p>`).join(''):'<p class="m">Nothing declared for this date.</p>'}<button onclick="copyPlans()">Copy list</button></div>
@@ -5615,6 +5632,717 @@ window.toggleApprovedList = () => {
 window.toggleResidualList = () => {
   residualListExpanded = !residualListExpanded;
   draw();
+};
+
+// ============================================================================
+// SUPERADMIN SONG ID MANAGER (GAP DETECTOR, SHIFT/COMPACT, SINGLE EDIT, REUSE)
+// ============================================================================
+const fmtSongId = num => 'S-' + String(Math.max(1, Math.floor(Number(num) || 1))).padStart(4, '0');
+
+function analyzeSongIds() {
+  const numCounts = new Map();
+  let maxNum = 0;
+  const invalid = [];
+  SONGS.forEach((row, idx) => {
+    const num = parseSongNum(row[0]);
+    if (num <= 0) {
+      invalid.push({ idx, id: row[0] || '', date: row[1], singer: row[2], song: row[3] });
+      return;
+    }
+    if (num > maxNum) maxNum = num;
+    if (!numCounts.has(num)) numCounts.set(num, []);
+    numCounts.get(num).push({ idx, id: row[0], date: row[1], singer: row[2], song: row[3] });
+  });
+  const skipped = [];
+  for (let n = 1; n <= maxNum; n++) {
+    if (!numCounts.has(n)) skipped.push(n);
+  }
+  const duplicates = [];
+  numCounts.forEach((rows, num) => {
+    if (rows.length > 1) duplicates.push({ num, id: fmtSongId(num), rows });
+  });
+  duplicates.sort((a, b) => a.num - b.num);
+  return {
+    total: SONGS.length,
+    maxNum,
+    maxId: maxNum > 0 ? fmtSongId(maxNum) : '-',
+    skipped,
+    duplicates,
+    invalid,
+    numCounts
+  };
+}
+
+function getSongChronoList() {
+  return SONGS.map((row, idx) => ({
+    idx,
+    id: String(row[0] || ''),
+    num: parseSongNum(row[0]),
+    date: normDate(row[1]),
+    singer: String(row[2] || ''),
+    song: String(row[3] || '')
+  })).sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    if (a.num !== b.num) return a.num - b.num;
+    return a.idx - b.idx;
+  });
+}
+
+function renderSongIdManagerCard() {
+  const info = analyzeSongIds();
+  const hasIssues = info.skipped.length > 0 || info.duplicates.length > 0 || info.invalid.length > 0;
+  const statusPill = hasIssues
+    ? `<span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #f59e0b">${info.skipped.length} Skipped${info.duplicates.length ? ` · ${info.duplicates.length} Duplicate` : ''}${info.invalid.length ? ` · ${info.invalid.length} Missing ID` : ''}</span>`
+    : `<span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;background:#dcfce7;color:#15803d;border:1px solid #86efac">All Sequential (0 Gaps)</span>`;
+
+  if (!songIdMgrExpanded) {
+    return `<div class="c" style="border-left:4px solid #0284c7">
+      <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <b>Song ID Manager</b>
+          ${statusPill}
+        </div>
+        <button onclick="toggleSongIdMgr()" style="font-size:11.5px;padding:4px 9px">Open Tool ▼</button>
+      </div>
+      <p class="m" style="margin:4px 0 0">${info.total} songs · Highest ID: <b>${e(info.maxId)}</b>. Inspect skipped IDs, shift/compact numbering, edit a single Song ID, or reuse skipped IDs safely with live preview.</p>
+    </div>`;
+  }
+
+  const firstGapNum = info.skipped.length ? info.skipped[0] : 0;
+  const firstGapId = firstGapNum ? fmtSongId(firstGapNum) : '';
+  const shownSkipped = info.skipped.slice(0, 40);
+  const extraSkipped = Math.max(0, info.skipped.length - shownSkipped.length);
+
+  // Build filtered songs for Single Edit mode
+  const qSingle = String(songIdMgrSingleSearch || '').trim().toUpperCase();
+  const singleMatches = SONGS.map((r, idx) => ({ idx, id: r[0], date: r[1], singer: r[2], song: r[3] }))
+    .filter(x => !qSingle || String(x.id||'').toUpperCase().includes(qSingle) || String(x.singer||'').toUpperCase().includes(qSingle) || String(x.song||'').toUpperCase().includes(qSingle) || String(x.date||'').includes(qSingle))
+    .slice()
+    .sort((a, b) => parseSongNum(b.id) - parseSongNum(a.id))
+    .slice(0, 80);
+
+  if (songIdMgrSelectedIdx < 0 && singleMatches.length) {
+    songIdMgrSelectedIdx = singleMatches[0].idx;
+  }
+
+  const tabBtn = (mode, lbl) => `<button onclick="setSongIdMgrMode('${mode}')" class="${songIdMgrMode === mode ? 'pri' : ''}" style="font-size:12px;padding:5px 10px">${lbl}</button>`;
+
+  let modeHtml = '';
+  if (songIdMgrMode === 'shift') {
+    const defaultFromId = songIdMgrFromId || firstGapId || (info.maxNum ? fmtSongId(Math.max(1, info.maxNum - 10)) : 'S-0001');
+    const uniqueDates = [...new Set(SONGS.map(r => normDate(r[1])).filter(Boolean))].sort();
+    const defaultFromDate = songIdMgrFromDate || (uniqueDates.length ? uniqueDates[Math.max(0, uniqueDates.length - 5)] : tdy());
+    modeHtml = `
+      <div style="border:1px solid var(--bd);border-radius:8px;padding:10px;background:var(--bg);margin-top:8px">
+        <b style="font-size:13px">Shift / Compact Skipped IDs</b>
+        <p class="m" style="margin:3px 0 8px">Closes gaps by renumbering songs chronologically (by Date, then current ID) without breaking Stars, SOTD, SOM, or Song Metadata.</p>
+        <div class="f">
+          <label>Scope
+            <select id="sid_shift_scope" onchange="setSongIdShiftScope(this.value)">
+              <option value="first_gap"${songIdMgrShiftScope==='first_gap'?' selected':''}>From first skipped ID onward${firstGapId ? ` (${firstGapId})` : ' (no gaps)'}</option>
+              <option value="from_id"${songIdMgrShiftScope==='from_id'?' selected':''}>From a specific Song ID onward</option>
+              <option value="from_date"${songIdMgrShiftScope==='from_date'?' selected':''}>From a specific Date onward</option>
+              <option value="all"${songIdMgrShiftScope==='all'?' selected':''}>All songs from S-0001 (full renumber)</option>
+            </select>
+          </label>
+          ${songIdMgrShiftScope === 'from_id' ? `<label>Starting Song ID (e.g. S-0190)
+            <input id="sid_from_id" value="${e(defaultFromId)}" oninput="setSongIdField('fromId',this.value)" placeholder="S-0190">
+          </label>` : ''}
+          ${songIdMgrShiftScope === 'from_date' ? `<label>Starting Date (songs before stay untouched)
+            <input type="date" id="sid_from_date" value="${e(defaultFromDate)}" onchange="setSongIdField('fromDate',this.value)">
+          </label>` : ''}
+          <label>Custom Start Number (optional)
+            <input id="sid_start_num" value="${e(songIdMgrStartNum)}" oninput="setSongIdField('startNum',this.value)" placeholder="Auto (recommended)">
+          </label>
+        </div>
+        <div class="row" style="gap:8px;margin-top:9px;flex-wrap:wrap">
+          <button class="pri" onclick="previewSongIdShift()">Preview Shift Plan</button>
+        </div>
+      </div>`;
+  } else if (songIdMgrMode === 'single') {
+    const selRow = (songIdMgrSelectedIdx >= 0 && SONGS[songIdMgrSelectedIdx]) ? SONGS[songIdMgrSelectedIdx] : null;
+    modeHtml = `
+      <div style="border:1px solid var(--bd);border-radius:8px;padding:10px;background:var(--bg);margin-top:8px">
+        <b style="font-size:13px">Edit / Reassign a Single Song ID</b>
+        <p class="m" style="margin:3px 0 8px">Find any song and assign a skipped ID or custom ID. Enable "Swap IDs" if you want to exchange IDs between two songs.</p>
+        <div class="f">
+          <label>Search Song (ID, Singer, Date, or Title)
+            <input id="sid_single_search" value="${e(songIdMgrSingleSearch)}" oninput="filterSongIdSingle(this.value)" placeholder="Type S-0210 or singer or song title…">
+          </label>
+          <label>Select Song (${singleMatches.length} shown)
+            <select id="sid_single_sel" onchange="selectSongIdRow(this.value)">
+              ${singleMatches.length ? singleMatches.map(x => `<option value="${x.idx}"${x.idx === songIdMgrSelectedIdx ? ' selected' : ''}>${e(x.id || '(no ID)')} · ${e(x.date)} · ${e(x.singer)} — ${e(x.song)}</option>`).join('') : '<option value="-1">No matching songs</option>'}
+            </select>
+          </label>
+        </div>
+        ${selRow ? `<div class="m" style="margin:6px 0;font-size:12px">Selected: <b>${e(selRow[0] || '(no ID)')}</b> · ${e(selRow[1])} · <b>${e(selRow[2])}</b> — ${e(selRow[3])}</div>` : ''}
+        <div class="f" style="margin-top:6px">
+          <label>New Song ID (e.g. S-0195)
+            <input id="sid_new_id" value="${e(songIdMgrNewId || firstGapId)}" oninput="setSongIdField('newId',this.value)" placeholder="S-0195">
+          </label>
+          ${info.skipped.length ? `<label>Quick-Pick a Skipped ID
+            <select onchange="if(this.value){setSongIdField('newId',this.value);const el=document.getElementById('sid_new_id');if(el)el.value=this.value;}">
+              <option value="">Choose a skipped ID…</option>
+              ${info.skipped.slice(0, 120).map(n => `<option value="${fmtSongId(n)}"${songIdMgrNewId===fmtSongId(n)?' selected':''}>${fmtSongId(n)}</option>`).join('')}
+            </select>
+          </label>` : ''}
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;margin-top:7px;font-size:12.5px;cursor:pointer">
+          <input type="checkbox" ${songIdMgrSwapDup ? 'checked' : ''} onchange="setSongIdField('swapDup',this.checked)">
+          <span>Swap IDs automatically if the target Song ID is already in use</span>
+        </label>
+        <div class="row" style="gap:8px;margin-top:9px;flex-wrap:wrap">
+          <button class="pri" onclick="previewSongIdSingle()">Preview Single Change</button>
+        </div>
+      </div>`;
+  } else {
+    const maxFill = info.skipped.length;
+    const fillVal = songIdMgrReuseLimit || String(maxFill || 0);
+    modeHtml = `
+      <div style="border:1px solid var(--bd);border-radius:8px;padding:10px;background:var(--bg);margin-top:8px">
+        <b style="font-size:13px">Reuse Skipped IDs with Latest Songs</b>
+        <p class="m" style="margin:3px 0 8px">Moves only your highest-numbered (newest) song(s) into the skipped ID slot(s). No songs in the middle are touched.</p>
+        ${maxFill ? `
+          <div class="f">
+            <label>How many skipped IDs to fill (max ${maxFill})
+              <input type="number" min="1" max="${maxFill}" id="sid_reuse_limit" value="${e(fillVal)}" oninput="setSongIdField('reuseLimit',this.value)">
+            </label>
+          </div>
+          <div class="row" style="gap:8px;margin-top:9px;flex-wrap:wrap">
+            <button class="pri" onclick="previewSongIdReuse()">Preview Reuse Plan</button>
+          </div>
+        ` : `<p class="m" style="margin:4px 0 0;color:#15803d;font-weight:700">No skipped Song IDs detected — nothing to reuse.</p>`}
+      </div>`;
+  }
+
+  // Preview table if a plan is active
+  let previewHtml = '';
+  if (songIdMgrPlan) {
+    const ch = songIdMgrPlan.changes || [];
+    const shownCh = ch.slice(0, 120);
+    const moreCh = Math.max(0, ch.length - shownCh.length);
+    previewHtml = `
+      <div style="margin-top:10px;border:2px solid #0284c7;border-radius:8px;padding:10px;background:#f0f9ff">
+        <div class="row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+          <b style="color:#0369a1">Before → After Preview (${ch.length} song${ch.length===1?'':'s'} across ${songIdMgrPlan.monthsTouched.length} month${songIdMgrPlan.monthsTouched.length===1?'':'s'})</b>
+          <button onclick="clearSongIdPlan()" style="font-size:11.5px;padding:3px 8px">Clear Preview</button>
+        </div>
+        <p class="m" style="margin:4px 0 8px">${e(songIdMgrPlan.summary)}${songIdMgrPlan.liveAffected ? ' · Today\'s Live Session will also be synced automatically.' : ''}</p>
+        ${ch.length ? `
+          <div class="tbl" style="max-height:240px;overflow-y:auto;background:#fff;border:1px solid var(--bd);border-radius:6px">
+            <table>
+              <tr><th>Old ID</th><th>New ID</th><th>Date</th><th>Singer</th><th>Song</th></tr>
+              ${shownCh.map(c => `<tr>
+                <td style="color:#b91c1c;font-weight:700;white-space:nowrap">${e(c.oldId || '(none)')}</td>
+                <td style="color:#15803d;font-weight:800;white-space:nowrap">${e(c.newId)}</td>
+                <td style="white-space:nowrap">${e(c.date)}</td>
+                <td>${e(c.singer)}</td>
+                <td>${e(c.song)}</td>
+              </tr>`).join('')}
+              ${moreCh ? `<tr><td colspan="5" class="m" style="text-align:center">… and ${moreCh} more song(s)</td></tr>` : ''}
+            </table>
+          </div>
+          <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+            <button onclick="downloadSongIdBackup()">1. Download Safety Backup JSON</button>
+            <button class="pri" onclick="applySongIdPlan()">2. Apply Changes to Cloud</button>
+          </div>
+        ` : `<p class="m" style="margin:4px 0 0">No Song IDs need to change under these settings.</p>`}
+      </div>`;
+  }
+
+  return `<div class="c" style="border-left:4px solid #0284c7">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+        <b>Song ID Manager</b>
+        ${statusPill}
+      </div>
+      <button onclick="toggleSongIdMgr()" style="font-size:11.5px;padding:4px 9px">Collapse ▲</button>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px;margin:9px 0">
+      <div style="border:1px solid var(--bd);border-radius:7px;padding:6px 8px;background:var(--bg)">
+        <div class="m" style="font-size:11px">Total Songs</div>
+        <b style="font-size:15px">${info.total}</b>
+      </div>
+      <div style="border:1px solid var(--bd);border-radius:7px;padding:6px 8px;background:var(--bg)">
+        <div class="m" style="font-size:11px">Highest ID</div>
+        <b style="font-size:15px">${e(info.maxId)}</b>
+      </div>
+      <div style="border:1px solid var(--bd);border-radius:7px;padding:6px 8px;background:var(--bg)">
+        <div class="m" style="font-size:11px">Skipped IDs</div>
+        <b style="font-size:15px;color:${info.skipped.length?'#b45309':'#15803d'}">${info.skipped.length}</b>
+      </div>
+      <div style="border:1px solid var(--bd);border-radius:7px;padding:6px 8px;background:var(--bg)">
+        <div class="m" style="font-size:11px">Duplicates</div>
+        <b style="font-size:15px;color:${info.duplicates.length?'#dc2626':'#15803d'}">${info.duplicates.length}</b>
+      </div>
+    </div>
+
+    ${info.skipped.length ? `<div style="margin:6px 0 8px">
+      <div class="m" style="font-size:11.5px;margin-bottom:4px"><b>Skipped IDs</b> (tap any ID to assign it in Single Edit):</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px">
+        ${shownSkipped.map(n => `<button onclick="pickSkippedIdForSingle('${fmtSongId(n)}')" style="padding:2px 7px;font-size:11px;border-color:#f59e0b;color:#92400e;background:#fffbeb">${fmtSongId(n)}</button>`).join('')}
+        ${extraSkipped ? `<span class="m" style="font-size:11.5px;padding:2px 6px">+${extraSkipped} more</span>` : ''}
+      </div>
+    </div>` : ''}
+
+    ${info.duplicates.length ? `<div style="margin:6px 0 8px;padding:6px 8px;border:1px solid #fca5a5;border-radius:7px;background:#fef2f2;font-size:12px">
+      <b style="color:#b91c1c">Duplicate IDs Detected:</b>
+      ${info.duplicates.slice(0, 12).map(d => `<div style="margin-top:2px"><b>${e(d.id)}</b> (${d.rows.length} songs): ${d.rows.map(r => `${e(r.date)} ${e(r.singer)}`).join(' · ')}</div>`).join('')}
+    </div>` : ''}
+
+    <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
+      ${tabBtn('shift', '1. Shift / Compact Gaps')}
+      ${tabBtn('single', '2. Edit Single Song ID')}
+      ${tabBtn('reuse', '3. Reuse with Latest Songs')}
+    </div>
+
+    ${modeHtml}
+    ${previewHtml}
+  </div>`;
+}
+
+window.toggleSongIdMgr = () => {
+  if (!IS_SUPER) return;
+  songIdMgrExpanded = !songIdMgrExpanded;
+  if (!songIdMgrExpanded) songIdMgrPlan = null;
+  draw();
+};
+
+window.setSongIdField = (key, val) => {
+  if (!IS_SUPER) return;
+  if (key === 'fromId') songIdMgrFromId = String(val || '');
+  else if (key === 'fromDate') songIdMgrFromDate = String(val || '');
+  else if (key === 'startNum') songIdMgrStartNum = String(val || '');
+  else if (key === 'newId') songIdMgrNewId = String(val || '');
+  else if (key === 'swapDup') songIdMgrSwapDup = Boolean(val);
+  else if (key === 'reuseLimit') songIdMgrReuseLimit = String(val || '');
+};
+
+window.setSongIdMgrMode = mode => {
+  if (!IS_SUPER) return;
+  songIdMgrMode = mode;
+  songIdMgrPlan = null;
+  draw();
+};
+
+window.setSongIdShiftScope = scope => {
+  if (!IS_SUPER) return;
+  songIdMgrShiftScope = scope;
+  songIdMgrPlan = null;
+  draw();
+};
+
+window.pickSkippedIdForSingle = idStr => {
+  if (!IS_SUPER) return;
+  songIdMgrMode = 'single';
+  songIdMgrNewId = idStr;
+  songIdMgrPlan = null;
+  draw();
+};
+
+window.filterSongIdSingle = val => {
+  songIdMgrSingleSearch = String(val || '');
+  const q = songIdMgrSingleSearch.trim().toUpperCase();
+  const matches = SONGS.map((r, idx) => ({ idx, id: r[0], date: r[1], singer: r[2], song: r[3] }))
+    .filter(x => !q || String(x.id||'').toUpperCase().includes(q) || String(x.singer||'').toUpperCase().includes(q) || String(x.song||'').toUpperCase().includes(q) || String(x.date||'').includes(q))
+    .sort((a, b) => parseSongNum(b.id) - parseSongNum(a.id))
+    .slice(0, 80);
+  const sel = document.getElementById('sid_single_sel');
+  if (sel) {
+    sel.innerHTML = matches.length
+      ? matches.map(x => `<option value="${x.idx}">${e(x.id || '(no ID)')} · ${e(x.date)} · ${e(x.singer)} — ${e(x.song)}</option>`).join('')
+      : '<option value="-1">No matching songs</option>';
+    songIdMgrSelectedIdx = matches.length ? matches[0].idx : -1;
+  }
+};
+
+window.selectSongIdRow = idxStr => {
+  songIdMgrSelectedIdx = parseInt(idxStr, 10);
+  if (isNaN(songIdMgrSelectedIdx)) songIdMgrSelectedIdx = -1;
+  songIdMgrPlan = null;
+  draw();
+};
+
+window.clearSongIdPlan = () => {
+  songIdMgrPlan = null;
+  draw();
+};
+
+function finalizeSongIdPlan(changes, summary) {
+  const monthsSet = new Set();
+  const liveDate = (LIVE_SESSION && LIVE_SESSION.date) ? normDate(LIVE_SESSION.date) : '';
+  let liveAffected = false;
+  changes.forEach(c => {
+    const mo = String(c.date || '').slice(0, 7);
+    if (mo) monthsSet.add(mo);
+    if (liveDate && normDate(c.date) === liveDate) liveAffected = true;
+  });
+  songIdMgrPlan = {
+    summary,
+    changes,
+    monthsTouched: [...monthsSet].sort(),
+    liveAffected
+  };
+  draw();
+}
+
+window.previewSongIdShift = () => {
+  if (!IS_SUPER) return;
+  const info = analyzeSongIds();
+  const chrono = getSongChronoList();
+  if (!chrono.length) {
+    showNotice('No songs found in archive.');
+    return;
+  }
+
+  const scope = songIdMgrShiftScope;
+  const customStartRaw = String((document.getElementById('sid_start_num') && document.getElementById('sid_start_num').value) || songIdMgrStartNum || '').trim();
+  const customStart = customStartRaw ? parseSongNum(customStartRaw) : 0;
+
+  let locked = [];
+  let toShift = [];
+  let startNum = 1;
+  let summary = '';
+
+  if (scope === 'all') {
+    locked = [];
+    toShift = chrono;
+    startNum = customStart > 0 ? customStart : 1;
+    summary = `Full chronological renumber of all ${toShift.length} songs starting at ${fmtSongId(startNum)}.`;
+  } else if (scope === 'first_gap') {
+    if (!info.skipped.length && !info.duplicates.length && !info.invalid.length) {
+      showNotice('All Song IDs are already sequential with zero gaps or duplicates!');
+      return;
+    }
+    const pivot = info.skipped.length ? info.skipped[0] : (info.duplicates.length ? info.duplicates[0].num : 1);
+    locked = chrono.filter(x => x.num > 0 && x.num < pivot);
+    toShift = chrono.filter(x => x.num <= 0 || x.num >= pivot);
+    startNum = customStart > 0 ? customStart : pivot;
+    summary = `Compact songs from ${fmtSongId(pivot)} onward (${locked.length} earlier song(s) untouched), starting at ${fmtSongId(startNum)}.`;
+  } else if (scope === 'from_id') {
+    const rawFrom = String((document.getElementById('sid_from_id') && document.getElementById('sid_from_id').value) || songIdMgrFromId || '').trim();
+    const fromNum = parseSongNum(rawFrom);
+    if (fromNum <= 0) {
+      showNotice('Enter a valid Starting Song ID such as S-0190.');
+      return;
+    }
+    songIdMgrFromId = fmtSongId(fromNum);
+    locked = chrono.filter(x => x.num > 0 && x.num < fromNum);
+    toShift = chrono.filter(x => x.num <= 0 || x.num >= fromNum);
+    startNum = customStart > 0 ? customStart : fromNum;
+    summary = `Shift/compact ${toShift.length} song(s) from ${fmtSongId(fromNum)} onward starting at ${fmtSongId(startNum)}.`;
+  } else if (scope === 'from_date') {
+    const rawDt = String((document.getElementById('sid_from_date') && document.getElementById('sid_from_date').value) || songIdMgrFromDate || '').trim();
+    if (!rawDt) {
+      showNotice('Choose a starting date.');
+      return;
+    }
+    songIdMgrFromDate = rawDt;
+    locked = chrono.filter(x => x.date < rawDt);
+    toShift = chrono.filter(x => x.date >= rawDt);
+    const maxLocked = locked.reduce((mx, x) => Math.max(mx, x.num), 0);
+    startNum = customStart > 0 ? customStart : (maxLocked + 1);
+    summary = `Renumber ${toShift.length} song(s) from ${rawDt} onward starting at ${fmtSongId(startNum)} (${locked.length} earlier song(s) untouched).`;
+  }
+
+  const lockedUsed = new Set(locked.map(x => x.num));
+  let cur = startNum;
+  const changes = [];
+  for (const item of toShift) {
+    while (lockedUsed.has(cur)) cur++;
+    const nextId = fmtSongId(cur);
+    if (item.id !== nextId) {
+      changes.push({
+        idx: item.idx,
+        oldId: item.id,
+        newId: nextId,
+        date: item.date,
+        singer: item.singer,
+        song: item.song
+      });
+    }
+    cur++;
+  }
+  finalizeSongIdPlan(changes, summary);
+};
+
+window.previewSongIdSingle = () => {
+  if (!IS_SUPER) return;
+  const selEl = document.getElementById('sid_single_sel');
+  if (selEl) songIdMgrSelectedIdx = parseInt(selEl.value, 10);
+  if (isNaN(songIdMgrSelectedIdx) || songIdMgrSelectedIdx < 0 || !SONGS[songIdMgrSelectedIdx]) {
+    showNotice('Please select a song to update.');
+    return;
+  }
+  const rawNew = String((document.getElementById('sid_new_id') && document.getElementById('sid_new_id').value) || songIdMgrNewId || '').trim();
+  const newNum = parseSongNum(rawNew);
+  if (newNum <= 0) {
+    showNotice('Enter a valid target Song ID such as S-0195.');
+    return;
+  }
+  const newId = fmtSongId(newNum);
+  songIdMgrNewId = newId;
+  const row = SONGS[songIdMgrSelectedIdx];
+  const oldId = String(row[0] || '');
+  if (oldId === newId) {
+    showNotice(`This song already has ID ${newId}.`);
+    return;
+  }
+
+  const conflictingIdx = SONGS.findIndex((r, i) => i !== songIdMgrSelectedIdx && parseSongNum(r[0]) === newNum);
+  const changes = [{
+    idx: songIdMgrSelectedIdx,
+    oldId,
+    newId,
+    date: normDate(row[1]),
+    singer: row[2],
+    song: row[3]
+  }];
+
+  if (conflictingIdx >= 0) {
+    if (!songIdMgrSwapDup) {
+      const cr = SONGS[conflictingIdx];
+      showNotice(`${newId} is already assigned to ${cr[2]} — "${cr[3]}" (${cr[1]}). Pick a skipped ID or enable "Swap IDs".`);
+      return;
+    }
+    const cr = SONGS[conflictingIdx];
+    const swapTarget = oldId && parseSongNum(oldId) > 0 ? oldId : fmtSongId(analyzeSongIds().maxNum + 1);
+    changes.push({
+      idx: conflictingIdx,
+      oldId: String(cr[0] || ''),
+      newId: swapTarget,
+      date: normDate(cr[1]),
+      singer: cr[2],
+      song: cr[3]
+    });
+    finalizeSongIdPlan(changes, `Swap Song IDs between ${oldId} and ${newId}.`);
+    return;
+  }
+
+  finalizeSongIdPlan(changes, `Reassign song from ${oldId || '(none)'} to ${newId}.`);
+};
+
+window.previewSongIdReuse = () => {
+  if (!IS_SUPER) return;
+  const info = analyzeSongIds();
+  if (!info.skipped.length) {
+    showNotice('No skipped Song IDs to reuse.');
+    return;
+  }
+  const rawLim = String((document.getElementById('sid_reuse_limit') && document.getElementById('sid_reuse_limit').value) || songIdMgrReuseLimit || info.skipped.length).trim();
+  const limit = Math.max(1, Math.min(info.skipped.length, parseInt(rawLim, 10) || info.skipped.length));
+  songIdMgrReuseLimit = String(limit);
+
+  const targetGaps = info.skipped.slice(0, limit);
+  const candidates = SONGS.map((r, idx) => ({
+    idx,
+    id: String(r[0] || ''),
+    num: parseSongNum(r[0]),
+    date: normDate(r[1]),
+    singer: String(r[2] || ''),
+    song: String(r[3] || '')
+  })).sort((a, b) => (b.num - a.num) || (b.date > a.date ? 1 : -1));
+
+  const changes = [];
+  let cPtr = 0;
+  for (const gapNum of targetGaps) {
+    while (cPtr < candidates.length && candidates[cPtr].num <= gapNum) cPtr++;
+    if (cPtr >= candidates.length) break;
+    const picked = candidates[cPtr++];
+    changes.push({
+      idx: picked.idx,
+      oldId: picked.id,
+      newId: fmtSongId(gapNum),
+      date: picked.date,
+      singer: picked.singer,
+      song: picked.song
+    });
+  }
+  if (!changes.length) {
+    showNotice('No newer songs available above the skipped IDs to move.');
+    return;
+  }
+  finalizeSongIdPlan(changes, `Reuse ${changes.length} skipped ID(s) by reassigning the latest song(s) without shifting songs in between.`);
+};
+
+window.downloadSongIdBackup = () => {
+  if (!IS_SUPER) return;
+  const now = new Date();
+  const stamp = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}`;
+  const payload = {
+    kind: 'sfh-master-backup',
+    ts: tdy(),
+    exportedAt: now.toISOString(),
+    songs: SONGS.slice().sort(cmpBySongId),
+    singers: (PUB && PUB.singers) || [],
+    sotd: (PUB && PUB.sotd) || [],
+    som: (PUB && PUB.som) || {},
+    somd: (PUB && PUB.somd) || {},
+    stars: (PUB && PUB.stars) || {},
+    songMeta: (PUB && PUB.songMeta) || {},
+    sessionMeta: (PUB && PUB.sessionMeta) || {},
+    holidays: HOLIDAYS || [],
+    schedule: (CONF && CONF.schedule) || null,
+    starScoring: (CONF && CONF.starScoring) || null,
+    sotmResult: SOTM_RESULT || null
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `SFH_Master_Backup_Before_ID_Fix_${stamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  showNotice('Safety backup JSON downloaded to your device.');
+};
+
+window.applySongIdPlan = async () => {
+  if (!IS_SUPER || !songIdMgrPlan || !songIdMgrPlan.changes.length) return;
+  const plan = songIdMgrPlan;
+  showConfirm(
+    `Apply Song ID changes to ${plan.changes.length} song(s) across ${plan.monthsTouched.length} month(s)?\n\n` +
+    `• ${plan.summary}\n` +
+    `• Stars, SOTD, SOM, singer history, and song metadata remain untouched` +
+    (plan.liveAffected ? `\n• Today's active Live Session will also be updated to match` : ''),
+    async () => {
+      try {
+        // Build queue of exact row updates keyed by (oldId|date|canonSinger|title) so even duplicates map 1-to-1
+        const sigQueue = new Map();
+        const pushUpdate = c => {
+          const key = `${String(c.oldId || '').trim()}|${normDate(c.date)}|${canonSinger(c.singer)}|${String(c.song || '').trim().toUpperCase()}`;
+          if (!sigQueue.has(key)) sigQueue.set(key, []);
+          sigQueue.get(key).push(c);
+        };
+        plan.changes.forEach(pushUpdate);
+
+        let updatedCount = 0;
+        let monthsUpdated = 0;
+
+        const ixRef = doc(fs, 'pub', 'idx');
+        const ixSnap = await getDoc(ixRef);
+        if (ixSnap.exists()) {
+          const ixData = ixSnap.data();
+          const monthsMap = { ...(ixData.months || {}) };
+          const allMonths = [...new Set([...Object.keys(monthsMap), ...plan.monthsTouched])].sort();
+          let totalBytes = 0;
+
+          for (const m of allMonths) {
+            const mRef = doc(fs, 'pub', 'songs_' + m);
+            const mSnap = await getDoc(mRef);
+            let rows = mSnap.exists() ? JSON.parse(mSnap.data().json || '[]') : [];
+            let changed = false;
+
+            // Ensure any hardcoded NOV16_SONGS rows in 2026-11 being renumbered are present in the doc
+            if (m === '2026-11') {
+              const existSig = new Set(rows.map(r => `${normDate(r[1])}|${canonSinger(r[2])}|${String(r[3]||'').trim().toUpperCase()}`));
+              NOV16_SONGS.forEach(nr => {
+                const nSig = `${normDate(nr[1])}|${canonSinger(nr[2])}|${String(nr[3]||'').trim().toUpperCase()}`;
+                const qKey = `${nr[0]}|${nSig}`;
+                if (!existSig.has(nSig) && sigQueue.has(qKey)) {
+                  rows.push([...nr]);
+                  existSig.add(nSig);
+                  changed = true;
+                }
+              });
+            }
+
+            rows = rows.map(row => {
+              const key = `${String(row[0] || '').trim()}|${normDate(row[1])}|${canonSinger(row[2])}|${String(row[3] || '').trim().toUpperCase()}`;
+              const q = sigQueue.get(key);
+              if (q && q.length) {
+                const upd = q.shift();
+                updatedCount++;
+                changed = true;
+                return [upd.newId, row[1], row[2], row[3]];
+              }
+              return row;
+            });
+
+            if (changed) {
+              rows.sort(cmpBySongId);
+              const js = JSON.stringify(rows);
+              const hh = hsh(js);
+              await setDoc(mRef, { json: js, n: rows.length, h: hh, ts: tdy() });
+              monthsMap[m] = { n: rows.length, h: hh };
+              monthsUpdated++;
+              totalBytes += js.length;
+            } else if (mSnap.exists()) {
+              totalBytes += String(mSnap.data().json || '').length;
+            }
+          }
+
+          if (monthsUpdated > 0) {
+            await setDoc(ixRef, { ...ixData, months: monthsMap, total: totalBytes, ts: tdy() });
+          }
+        } else {
+          const bRef = doc(fs, 'pub', 'songs');
+          const bSnap = await getDoc(bRef);
+          if (bSnap.exists()) {
+            let rows = bSnap.data().json ? JSON.parse(bSnap.data().json) : (bSnap.data().list || []);
+            rows = rows.map(row => {
+              const key = `${String(row[0] || '').trim()}|${normDate(row[1])}|${canonSinger(row[2])}|${String(row[3] || '').trim().toUpperCase()}`;
+              const q = sigQueue.get(key);
+              if (q && q.length) {
+                const upd = q.shift();
+                updatedCount++;
+                return [upd.newId, row[1], row[2], row[3]];
+              }
+              return row;
+            });
+            rows.sort(cmpBySongId);
+            await setDoc(bRef, { ...bSnap.data(), json: JSON.stringify(rows), ts: tdy() });
+            monthsUpdated = 1;
+          }
+        }
+
+        // Sync today's active Live Session if any changed song belongs to that date
+        let liveSynced = 0;
+        if (plan.liveAffected) {
+          try {
+            const liveRef = doc(fs, 'live', 'session');
+            const liveSnap = await getDoc(liveRef);
+            if (liveSnap.exists()) {
+              const ld = liveSnap.data();
+              const lDate = normDate(ld.date);
+              if (Array.isArray(ld.performances)) {
+                const liveMap = new Map();
+                plan.changes.forEach(c => {
+                  if (normDate(c.date) === lDate) {
+                    const k = `${String(c.oldId || '').trim()}|${canonSinger(c.singer)}|${String(c.song || '').trim().toUpperCase()}`;
+                    liveMap.set(k, c.newId);
+                  }
+                });
+                const nextPerfs = ld.performances.map(p => {
+                  const k = `${String(p.songId || '').trim()}|${canonSinger(p.singer)}|${String(p.song || '').trim().toUpperCase()}`;
+                  if (liveMap.has(k)) {
+                    liveSynced++;
+                    return { ...p, songId: liveMap.get(k) };
+                  }
+                  return p;
+                });
+                if (liveSynced > 0) {
+                  const nextLive = { ...ld, performances: nextPerfs, updatedAt: Date.now() };
+                  await Promise.all([
+                    setDoc(liveRef, nextLive),
+                    setDoc(doc(fs, 'config', 'app'), { liveSession: nextLive }, { merge: true })
+                  ]);
+                }
+              }
+            }
+          } catch (_le) {}
+        }
+
+        songIdMgrPlan = null;
+        await load();
+        draw();
+        showNotice(`Updated ${updatedCount} Song ID(s) across ${monthsUpdated} month(s)${liveSynced ? ` and synced ${liveSynced} live session row(s)` : ''}.`, 'Song IDs Updated');
+      } catch (err) {
+        showNotice('Could not update Song IDs (' + (err && (err.code || err.message) || 'error') + ').');
+      }
+    },
+    'Apply Song ID Changes'
+  );
 };
 
 window.filterResidualList = (val) => {

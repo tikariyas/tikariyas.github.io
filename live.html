@@ -1148,8 +1148,10 @@ async function init(){
       }
     }
     const existingIds = new Set(ALL_SONGS.map(r => r[0]));
+    const existingSig = new Set(ALL_SONGS.map(r => `${r[1]}|${canonSinger(r[2])}|${String(r[3]||'').trim().toUpperCase()}`));
     NOV16_SONGS.forEach(row => {
-      if (!existingIds.has(row[0])) ALL_SONGS.push(row);
+      const sig = `${row[1]}|${canonSinger(row[2])}|${String(row[3]||'').trim().toUpperCase()}`;
+      if (!existingIds.has(row[0]) && !existingSig.has(sig)) ALL_SONGS.push(row);
     });
     const removedSetSongs = getRemovedSingersSet();
     ALL_SONGS = ALL_SONGS
