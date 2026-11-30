@@ -510,7 +510,16 @@ window.showConfirm = (msg, onOk, title="Confirmation") => {
   $('#modal-ok-btn').onclick = () => { closeModal(); onOk(); };
   m.style.display = 'flex';
 };
-window.closeModal = () => { OPEN_META_CTX = null; $('#custom-modal').style.display = 'none'; };
+window.closeModal = () => {
+  OPEN_META_CTX = null;
+  $('#custom-modal').style.display = 'none';
+  if (_deferredRemotePayload) {
+    const p = _deferredRemotePayload;
+    _deferredRemotePayload = null;
+    _remoteLiveDoc = p;
+    applyMergedRemoteLiveSession();
+  }
+};
 
 let U=null, IS_SUPER=false, IS_ADMIN=false, IS_HOST=false, HOST_SINGER_NAME='', KNOWN_SINGERS=[], ALL_SONGS=[], MAX_ID_NUM=209;
 let CONF_CACHE = {};
@@ -671,6 +680,15 @@ function isSelfOrFamily(voterRaw, candRaw, voterPhone = '', candPhone = '') {
 let syncTimer = null;
 let SESSION_ENDED = false;
 let SESSION_CLEARED_AT = 0;
+const LIVE_CLIENT_ID = 'sfh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+let LAST_APPLIED_CLOUD_TS = 0;
+let LAST_LOCAL_SAVED_AT = 0;
+let liveSessionUnsub = null;
+let cfgAppUnsub = null;
+let sotmPanelUnsub = null;
+let _remoteLiveDoc = null;
+let _remoteCfgLiveDoc = null;
+let _deferredRemotePayload = null;
 
 async function writeLivePayloadEverywhere(rawPayload) {
   const cleanPayload = JSON.parse(JSON.stringify(rawPayload));
@@ -684,7 +702,11 @@ async function pushLiveSessionNow() {
   // Online = Session time only; offline practice stays strictly offline
   if (SESSION_ENDED || !isOnlineSessionTime()) return;
   const hasActiveVote = Boolean((SOTD_30S_VOTE && SOTD_30S_VOTE.active) || (SOTM_PANEL && SOTM_PANEL.activeBlindVote));
-  const isActive = LIVE.singers.length > 0 || SOTD_LIST.length > 0 || hasActiveVote;
+  const isActive = LIVE.singers.length > 0 || LIVE.performances.some(p => p && p.song) || SOTD_LIST.length > 0 || hasActiveVote || Boolean((LIVE.theme || '').trim()) || Boolean((LIVE.host || '').trim());
+  const nowTs = Date.now();
+  LAST_APPLIED_CLOUD_TS = Math.max(LAST_APPLIED_CLOUD_TS, nowTs);
+  LAST_LOCAL_SAVED_AT = nowTs;
+  _deferredRemotePayload = null;
   const payload = {
     date: LIVE.date,
     theme: (LIVE.theme || '').trim(),
@@ -694,6 +716,10 @@ async function pushLiveSessionNow() {
     singers: LIVE.singers,
     performances: LIVE.performances,
     sotdList: SOTD_LIST,
+    sotdExtras: LIVE.sotdExtras || {},
+    sotdVoteWeight: Number(LIVE.sotdVoteWeight) || 1,
+    sotdVoteExcluded: Array.isArray(LIVE.sotdVoteExcluded) ? LIVE.sotdVoteExcluded : [],
+    _firstSlotDismissed: LIVE._firstSlotDismissed || '',
     sotdVote: SOTD_30S_VOTE && SOTD_30S_VOTE.active ? {
       active: true,
       candidates: SOTD_30S_VOTE.candidates || [],
@@ -709,7 +735,10 @@ async function pushLiveSessionNow() {
       endsAt: SOTM_PANEL.activeBlindVote.endsAt || (Date.now() + 30000)
     } : null,
     sessionClearedAt: SESSION_CLEARED_AT,
-    updatedAt: Date.now(),
+    clientId: LIVE_CLIENT_ID,
+    updatedBy: HOST_SINGER_NAME || (U && (U.displayName || U.email)) || '',
+    updatedByRole: IS_SUPER ? 'Superadmin' : (IS_ADMIN ? 'Admin' : 'Host'),
+    updatedAt: nowTs,
     active: isActive
   };
   try {
@@ -722,7 +751,14 @@ async function pushLiveSessionNow() {
 function syncToFirestore() {
   if (SESSION_ENDED || !isOnlineSessionTime()) return;
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => { pushLiveSessionNow(); }, 90);
+  syncTimer = setTimeout(() => { syncTimer = null; pushLiveSessionNow(); }, 90);
+}
+
+function writeLocalMirrorOnly(ts = Date.now()) {
+  LAST_LOCAL_SAVED_AT = ts;
+  try {
+    localStorage.setItem('sfh_live_session_' + LIVE.date, JSON.stringify({ LIVE, currentRound, SOTD_LIST, savedAt: ts }));
+  } catch (x) {}
 }
 
 function saveLocal(){
@@ -732,18 +768,19 @@ function saveLocal(){
     try{ sessionStorage.setItem('sfh_practice_session', JSON.stringify({LIVE, currentRound, SOTD_LIST, PRACTICE_COUNTER})); }catch(x){}
     return;
   }
-  try{ localStorage.setItem('sfh_live_session_'+LIVE.date, JSON.stringify({LIVE, currentRound, SOTD_LIST})); }catch(x){}
+  writeLocalMirrorOnly(Date.now());
   syncToFirestore();
 }
 
 function loadLocal(){
+  LAST_LOCAL_SAVED_AT = 0;
   if (!isWithinAdminLiveWindow()) {
     if (!IS_SUPER) return;
     try{
       const d = sessionStorage.getItem('sfh_practice_session');
       if(d){
         const parsed = JSON.parse(d);
-        if(parsed.LIVE) LIVE = { theme: '', host: '', ...parsed.LIVE };
+        if(parsed.LIVE) LIVE = { theme: '', host: '', sotdExtras: {}, sotdVoteWeight: 1, sotdVoteExcluded: [], ...parsed.LIVE };
         if(parsed.currentRound) currentRound = parsed.currentRound;
         if(parsed.SOTD_LIST) SOTD_LIST = parsed.SOTD_LIST;
         if(parsed.PRACTICE_COUNTER) PRACTICE_COUNTER = parsed.PRACTICE_COUNTER;
@@ -755,11 +792,222 @@ function loadLocal(){
     const d = localStorage.getItem('sfh_live_session_'+LIVE.date);
     if(d){
       const parsed = JSON.parse(d);
-      if(parsed.LIVE) LIVE = { theme: '', host: '', ...parsed.LIVE };
+      if(parsed.LIVE) LIVE = { theme: '', host: '', sotdExtras: {}, sotdVoteWeight: 1, sotdVoteExcluded: [], ...parsed.LIVE };
       if(parsed.currentRound) currentRound = parsed.currentRound;
       if(parsed.SOTD_LIST) SOTD_LIST = parsed.SOTD_LIST;
+      LAST_LOCAL_SAVED_AT = Number(parsed.savedAt || 0);
     }
   }catch(x){}
+}
+
+function hydrateStateFromCloudPayload(remote, preserveFocusedField = false) {
+  if (!remote || remote.date !== LIVE.date) return false;
+  const activeEl = preserveFocusedField ? document.activeElement : null;
+  const focusId = (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') && !activeEl.readOnly && activeEl.type !== 'checkbox' && activeEl.type !== 'range' && activeEl.id) ? activeEl.id : '';
+  const focusVal = focusId ? activeEl.value : '';
+  let focusStart = null, focusEnd = null;
+  if (focusId) {
+    try { focusStart = activeEl.selectionStart; focusEnd = activeEl.selectionEnd; } catch (_fe) {}
+  }
+
+  const nextTheme = (focusId === 'in_theme') ? LIVE.theme : (typeof remote.theme === 'string' ? remote.theme : (LIVE.theme || ''));
+  const nextHost = (focusId === 'in_host') ? LIVE.host : (typeof remote.host === 'string' ? remote.host : (LIVE.host || ''));
+
+  const seenS = new Set();
+  const nextSingers = Array.isArray(remote.singers) ? remote.singers.map(s => {
+    const nm = canonSinger(s && s.name);
+    if (!nm || seenS.has(nm)) return null;
+    seenS.add(nm);
+    return { ...s, name: nm };
+  }).filter(Boolean) : [];
+
+  // Preserve locally-typed song value on the exact focused row input if co-editing simultaneously
+  let focusedPerfSnapshot = null;
+  if (focusId && focusId.startsWith('sg_')) {
+    focusedPerfSnapshot = (LIVE.performances || []).find(p => {
+      const san = p.round + '_' + String(p.singer || '').replace(/[^a-zA-Z0-9]/g, '_');
+      return ('sg_' + san) === focusId;
+    }) || null;
+  }
+
+  const nextPerfs = Array.isArray(remote.performances) ? remote.performances.map(p => {
+    const cn = canonSinger(p && p.singer);
+    if (!cn) return null;
+    const copy = {
+      round: Number(p.round) || 1,
+      singer: cn,
+      song: String(p.song || ''),
+      songId: String(p.songId || ''),
+      stars: Array.isArray(p.stars) ? p.stars.map(Boolean).slice(0, 5) : [false, false, false, false, false],
+      repeatCount: Number(p.repeatCount) || 0,
+      meta: (p.meta && typeof p.meta === 'object') ? { ...p.meta } : {},
+      _metaSong: p._metaSong || ''
+    };
+    while (copy.stars.length < 5) copy.stars.push(false);
+    if (focusedPerfSnapshot && copy.round === focusedPerfSnapshot.round && copy.singer === canonSinger(focusedPerfSnapshot.singer)) {
+      copy.song = focusedPerfSnapshot.song;
+      copy.songId = focusedPerfSnapshot.songId || copy.songId;
+      copy.repeatCount = focusedPerfSnapshot.repeatCount;
+    }
+    return copy;
+  }).filter(Boolean) : [];
+
+  if (focusedPerfSnapshot && !nextPerfs.some(p => p.round === focusedPerfSnapshot.round && p.singer === canonSinger(focusedPerfSnapshot.singer))) {
+    nextPerfs.push({ ...focusedPerfSnapshot });
+  }
+
+  LIVE = {
+    date: LIVE.date,
+    theme: nextTheme,
+    host: nextHost,
+    singers: nextSingers,
+    performances: nextPerfs,
+    sotdExtras: (remote.sotdExtras && typeof remote.sotdExtras === 'object') ? { ...remote.sotdExtras } : {},
+    sotdVoteWeight: Number(remote.sotdVoteWeight) || 1,
+    sotdVoteExcluded: Array.isArray(remote.sotdVoteExcluded) ? [...remote.sotdVoteExcluded] : [],
+    _firstSlotDismissed: remote._firstSlotDismissed || ''
+  };
+
+  if (Array.isArray(remote.sotdList)) {
+    SOTD_LIST = remote.sotdList
+      .map(w => typeof w === 'string'
+        ? { n: canonSinger(w), h: 'Score', reason: '' }
+        : { n: canonSinger(w && w.n), h: (w && w.h) || 'Score', reason: (w && w.reason) || '' })
+      .filter(w => w.n);
+  } else {
+    SOTD_LIST = [];
+  }
+
+  if (Number(remote.currentRound) > 0) {
+    currentRound = Number(remote.currentRound);
+  }
+
+  // Sync live SOTD 60s vote state started/stopped by Host or Admin
+  if (remote.sotdVote && remote.sotdVote.active && Number(remote.sotdVote.endsAt || 0) > Date.now()) {
+    const remSec = Math.max(0, Math.ceil((remote.sotdVote.endsAt - Date.now()) / 1000));
+    SOTD_30S_VOTE = {
+      ...SOTD_30S_VOTE,
+      active: true,
+      candidates: Array.isArray(remote.sotdVote.candidates) ? remote.sotdVote.candidates : (SOTD_30S_VOTE.candidates || []),
+      endsAt: remote.sotdVote.endsAt,
+      remaining: remSec
+    };
+  } else if (SOTD_30S_VOTE && SOTD_30S_VOTE.active && !remote.sotdVote) {
+    SOTD_30S_VOTE.active = false;
+    SOTD_30S_VOTE.remaining = 0;
+    if (sotdTimerInterval) { clearInterval(sotdTimerInterval); sotdTimerInterval = null; }
+  }
+
+  // Sync live SOTM 30s blind vote state started/stopped by Host or Admin
+  if (remote.sotmVote && remote.sotmVote.active && Number(remote.sotmVote.endsAt || 0) > Date.now()) {
+    const remSec = Math.max(0, Math.ceil((remote.sotmVote.endsAt - Date.now()) / 1000));
+    SOTM_PANEL.activeBlindVote = {
+      ...(SOTM_PANEL.activeBlindVote || {}),
+      singer: remote.sotmVote.singer,
+      round: remote.sotmVote.round || 1,
+      endsAt: remote.sotmVote.endsAt,
+      remaining: remSec
+    };
+  } else if (SOTM_PANEL && SOTM_PANEL.activeBlindVote && !remote.sotmVote) {
+    SOTM_PANEL.activeBlindVote = null;
+    if (sotmBlindInterval) { clearInterval(sotmBlindInterval); sotmBlindInterval = null; }
+  }
+
+  return { focusId, focusVal, focusStart, focusEnd };
+}
+
+function applyMergedRemoteLiveSession() {
+  if (SESSION_ENDED || !isOnlineSessionTime()) return;
+  const candidates = [_remoteLiveDoc, _remoteCfgLiveDoc].filter(d => d && d.date === LIVE.date);
+  if (!candidates.length) return;
+  candidates.sort((a, b) => (Number(b.updatedAt || 0)) - (Number(a.updatedAt || 0)));
+  const latest = candidates[0];
+  const remoteTs = Number(latest.updatedAt || 0);
+  if (!remoteTs || remoteTs <= LAST_APPLIED_CLOUD_TS) return;
+  if (latest.clientId && latest.clientId === LIVE_CLIENT_ID) {
+    LAST_APPLIED_CLOUD_TS = remoteTs;
+    return;
+  }
+  // If we have an unflushed local edit or open metadata modal, defer briefly until flushed/closed
+  if (syncTimer || OPEN_META_CTX) {
+    _deferredRemotePayload = latest;
+    return;
+  }
+
+  LAST_APPLIED_CLOUD_TS = remoteTs;
+  if (latest.sessionClearedAt) {
+    SESSION_CLEARED_AT = Math.max(SESSION_CLEARED_AT, Number(latest.sessionClearedAt || 0));
+  }
+
+  // Remote Host/Admin/Superadmin explicitly ended or cleared today's session
+  if (latest.active === false && (latest.endedAt || latest.sessionClearedAt)) {
+    LIVE = { date: LIVE.date, theme: '', host: IS_HOST ? HOST_SINGER_NAME : '', singers: [], performances: [], sotdExtras: {}, sotdVoteWeight: 1, sotdVoteExcluded: [] };
+    SOTD_LIST = [];
+    currentRound = 1;
+    try { localStorage.removeItem('sfh_live_session_' + LIVE.date); } catch (_x) {}
+    draw();
+    if (typeof window.renderLiveParticipantPreview === 'function' && PARTICIPANT_PREVIEW_OPEN) window.renderLiveParticipantPreview();
+    return;
+  }
+
+  const focusInfo = hydrateStateFromCloudPayload(latest, true);
+  writeLocalMirrorOnly(remoteTs);
+  draw();
+  if (typeof window.renderLiveParticipantPreview === 'function' && PARTICIPANT_PREVIEW_OPEN) window.renderLiveParticipantPreview();
+
+  if (focusInfo && focusInfo.focusId) {
+    const restored = document.getElementById(focusInfo.focusId);
+    if (restored) {
+      if (restored.value !== focusInfo.focusVal) restored.value = focusInfo.focusVal;
+      restored.focus();
+      try {
+        if (focusInfo.focusStart !== null && focusInfo.focusEnd !== null) {
+          restored.setSelectionRange(focusInfo.focusStart, focusInfo.focusEnd);
+        }
+      } catch (_se) {}
+    }
+  }
+}
+
+function stopLiveCloudListeners() {
+  if (liveSessionUnsub) { liveSessionUnsub(); liveSessionUnsub = null; }
+  if (cfgAppUnsub) { cfgAppUnsub(); cfgAppUnsub = null; }
+  if (sotmPanelUnsub) { sotmPanelUnsub(); sotmPanelUnsub = null; }
+}
+
+function listenToLiveSessionCloud() {
+  stopLiveCloudListeners();
+  if (!isOnlineSessionTime() && !IS_SUPER) return;
+
+  liveSessionUnsub = onSnapshot(doc(fs, 'live', 'session'), snap => {
+    _remoteLiveDoc = snap.exists() ? snap.data() : null;
+    applyMergedRemoteLiveSession();
+  }, () => {});
+
+  cfgAppUnsub = onSnapshot(doc(fs, 'config', 'app'), snap => {
+    if (!snap.exists()) return;
+    const cfg = snap.data();
+    CONF_CACHE = cfg;
+    const prevOverride = SCHEDULE.forceLiveOverride;
+    if (cfg.schedule) SCHEDULE = { ...SCHEDULE, ...cfg.schedule };
+    if (cfg.starScoring) STAR_SCORING = { ...STAR_SCORING, ...cfg.starScoring };
+    _remoteCfgLiveDoc = cfg.liveSession || null;
+    if (prevOverride !== SCHEDULE.forceLiveOverride) {
+      init();
+      return;
+    }
+    applyMergedRemoteLiveSession();
+  }, () => {});
+
+  sotmPanelUnsub = onSnapshot(doc(fs, 'vote', 'sotm_panel'), snap => {
+    if (!snap.exists()) return;
+    const remotePanel = snap.data();
+    SOTM_PANEL = { ...SOTM_PANEL, ...remotePanel };
+    if (CONF_CACHE && Array.isArray(CONF_CACHE.sotmJudges)) {
+      SOTM_PANEL.judges = CONF_CACHE.sotmJudges.map(j => String(j || '').trim().toUpperCase()).filter(Boolean);
+    }
+    if (sotmPanelExpanded) drawSOTMPanel();
+  }, () => {});
 }
 
 // Reserved 1st position in singing queue: active Host (if set) or MANOJ TIKARIYA
@@ -1050,6 +1298,7 @@ async function init(){
   if (!IS_SUPER && !isWithinAdminLiveWindow()) {
     if (zoomEntriesUnsub) { zoomEntriesUnsub(); zoomEntriesUnsub = null; }
     if (plansEntriesUnsub) { plansEntriesUnsub(); plansEntriesUnsub = null; }
+    stopLiveCloudListeners();
     draw();
     return;
   }
@@ -1069,8 +1318,8 @@ async function init(){
         try { sessionStorage.removeItem('sfh_practice_session'); } catch(_x){}
       }
     }
-    // Auto-clear any stale active live banner in Firestore when outside the live schedule
-    if (!isWithinLiveSchedule() && latestMeta && latestMeta.active === true) {
+    // Auto-clear any stale active live banner in Firestore ONLY when strictly outside online/pre-session window
+    if (!isOnlineSessionTime() && latestMeta && latestMeta.active === true) {
       await writeLivePayloadEverywhere({
         date: latestMeta.date || LIVE.date,
         active: false,
@@ -1082,6 +1331,7 @@ async function init(){
         sotmVote: null,
         sessionClearedAt: Date.now(),
         endedAt: Date.now(),
+        clientId: LIVE_CLIENT_ID,
         updatedAt: Date.now()
       });
     }
@@ -1111,14 +1361,30 @@ async function init(){
       }
     }
   } catch(e) {}
-  if (latestMeta && latestMeta.date === LIVE.date && !wasExplicitlyEnded) {
-    if (!LIVE.theme && latestMeta.theme) LIVE.theme = latestMeta.theme;
-    if (!LIVE.host && latestMeta.host) LIVE.host = latestMeta.host;
-    if (!SOTD_LIST.length && Array.isArray(latestMeta.sotdList) && latestMeta.sotdList.length) {
-      SOTD_LIST = latestMeta.sotdList.map(w => ({ n: canonSinger(w.n), h: w.h || 'Score', reason: w.reason || '' })).filter(w => w.n);
+
+  // Hydrate full live session state (singers, songs, stars, theme, host, SOTD, round) from Firestore when cloud is newer or local is empty
+  if (isOnlineSessionTime() && latestMeta && latestMeta.date === LIVE.date && !wasExplicitlyEnded) {
+    const cloudTs = Number(latestMeta.updatedAt || 0);
+    const hasCloudSession = Boolean(
+      latestMeta.active === true ||
+      (Array.isArray(latestMeta.singers) && latestMeta.singers.length) ||
+      (Array.isArray(latestMeta.performances) && latestMeta.performances.length) ||
+      (Array.isArray(latestMeta.sotdList) && latestMeta.sotdList.length) ||
+      latestMeta.theme || latestMeta.host
+    );
+    if (hasCloudSession && (cloudTs >= LAST_LOCAL_SAVED_AT || !LIVE.singers.length)) {
+      hydrateStateFromCloudPayload(latestMeta, false);
+      LAST_APPLIED_CLOUD_TS = Math.max(LAST_APPLIED_CLOUD_TS, cloudTs);
+      writeLocalMirrorOnly(cloudTs || Date.now());
+    } else {
+      if (!LIVE.theme && latestMeta.theme) LIVE.theme = latestMeta.theme;
+      if (!LIVE.host && latestMeta.host) LIVE.host = latestMeta.host;
+      if (!SOTD_LIST.length && Array.isArray(latestMeta.sotdList) && latestMeta.sotdList.length) {
+        SOTD_LIST = latestMeta.sotdList.map(w => ({ n: canonSinger(w.n), h: w.h || 'Score', reason: w.reason || '' })).filter(w => w.n);
+      }
     }
   }
-  if (IS_HOST && HOST_SINGER_NAME) {
+  if (IS_HOST && HOST_SINGER_NAME && !LIVE.host) {
     LIVE.host = HOST_SINGER_NAME;
   }
 
@@ -1221,6 +1487,7 @@ async function init(){
   }
 
   listenToZoomButtonEntries();
+  listenToLiveSessionCloud();
   draw();
 }
 
@@ -1417,7 +1684,7 @@ window.removeSinger = (idx) => {
     }
     LIVE.singers.splice(idx, 1);
     LIVE.performances = LIVE.performances.filter(p => p.singer !== name);
-    try { localStorage.setItem('sfh_live_session_'+LIVE.date, JSON.stringify({LIVE, currentRound, SOTD_LIST})); } catch(x){}
+    writeLocalMirrorOnly(Date.now());
     draw();
     await pushLiveSessionNow();
   });
@@ -3545,6 +3812,8 @@ window.resetAndClearLiveBanner = () => {
     try { localStorage.removeItem('sfh_live_session_' + LIVE.date); } catch(x){}
     try { sessionStorage.removeItem('sfh_practice_session'); } catch(x){}
 
+    const resetTs = Date.now();
+    LAST_APPLIED_CLOUD_TS = Math.max(LAST_APPLIED_CLOUD_TS, resetTs);
     await writeLivePayloadEverywhere({
       date: LIVE.date,
       active: false,
@@ -3555,11 +3824,14 @@ window.resetAndClearLiveBanner = () => {
       sotdVote: null,
       sotmVote: null,
       sessionClearedAt: SESSION_CLEARED_AT,
-      endedAt: Date.now(),
-      updatedAt: Date.now()
+      endedAt: resetTs,
+      clientId: LIVE_CLIENT_ID,
+      updatedAt: resetTs
     });
 
     SESSION_ENDED = false;
+    listenToZoomButtonEntries();
+    listenToLiveSessionCloud();
     draw();
     showNotice("Live session cleared and Home banner closed.");
   }, "Reset & Clear Live");
@@ -3623,6 +3895,9 @@ window.endSession = async () => {
       console.error('Firestore publish error during endSession:', pubErr);
     }
 
+    stopLiveCloudListeners();
+    const endTs = Date.now();
+    LAST_APPLIED_CLOUD_TS = Math.max(LAST_APPLIED_CLOUD_TS, endTs);
     await writeLivePayloadEverywhere({
       date: LIVE.date,
       active: false,
@@ -3633,8 +3908,9 @@ window.endSession = async () => {
       sotdVote: null,
       sotmVote: null,
       sessionClearedAt: SESSION_CLEARED_AT,
-      endedAt: Date.now(),
-      updatedAt: Date.now()
+      endedAt: endTs,
+      clientId: LIVE_CLIENT_ID,
+      updatedAt: endTs
     });
 
     if (!publishErrMsg) {

@@ -875,12 +875,14 @@ onAuthStateChanged(auth, async u => {
         const latest = candidates[0];
         const isFresh = (Date.now() - (latest.updatedAt || 0)) < (5 * 3600 * 1000);
         const isToday = normDate(latest.date) === tdy();
-        const inSchedule = isWithinLiveScheduleNow();
+        const inSchedule = isWithinLiveScheduleNow() || isWithinAdminLiveWindowNow();
         const hasContent = Boolean(
           (Array.isArray(latest.singers) && latest.singers.length > 0) ||
+          (Array.isArray(latest.performances) && latest.performances.some(p => p && p.song)) ||
           (Array.isArray(latest.sotdList) && latest.sotdList.length > 0) ||
           (latest.sotdVote && latest.sotdVote.active) ||
-          (latest.sotmVote && latest.sotmVote.active)
+          (latest.sotmVote && latest.sotmVote.active) ||
+          (latest.theme && String(latest.theme).trim())
         );
         if (latest.active === true && latest.practice !== true && isToday && isFresh && inSchedule && hasContent) {
           LIVE_SESSION = {
@@ -893,7 +895,9 @@ onAuthStateChanged(auth, async u => {
           LIVE_SESSION = null;
         }
       }
-      if (tab === 'home') draw();
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+      if (tab === 'home' || (tab === 'songs' && songListTab === 'today' && !isTyping)) draw();
     };
 
     onSnapshot(doc(fs, 'live', 'session'), snap => {
