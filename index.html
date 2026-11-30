@@ -1164,13 +1164,23 @@ window.joinZoom = async () => {
   window.open(CONF.zoom, '_blank', 'noopener');
 };
 
+const STAGE_TESTER_NAMES = ['SUREKHA TIKARIYA'];
+const canAccessStage = () => {
+  if (IS_SUPER && !PREVIEW_PARTICIPANT) return true;
+  const pObj = curP();
+  if (!pObj || pObj.status !== 'approved') return false;
+  const sName = canonSinger(pObj.singer || '');
+  const dName = canonSinger(pObj.name || '');
+  return STAGE_TESTER_NAMES.includes(sName) || STAGE_TESTER_NAMES.includes(dName);
+};
+
 window.go=async t=>{
   if(t=='live'){
     window.location.href = 'live.html';
     return;
   }
   if(t=='stage'){
-    if(IS_SUPER) window.location.href = 'stage_prototype.html';
+    if(canAccessStage()) window.location.href = 'stage_prototype.html';
     return;
   }
   tab=t;
@@ -1277,7 +1287,8 @@ const tabs = () => {
       ['sotd', 'SOTD'],
       ['about', 'About'],
       ['adm', 'Admin'],
-      ['live', 'Live Session']
+      ['live', 'Live Session'],
+      ...(canAccessStage() ? [['stage', 'Stage']] : [])
     ];
   } else {
     list = [
@@ -1288,7 +1299,8 @@ const tabs = () => {
       ['msg', 'Messages' + unread()],
       ['prof', 'My profile'],
       ['about', 'About'],
-      ...(effHost() && isWithinAdminLiveWindowNow() ? [['live', 'Live Session']] : [])
+      ...(effHost() && isWithinAdminLiveWindowNow() ? [['live', 'Live Session']] : []),
+      ...(canAccessStage() ? [['stage', 'Stage']] : [])
     ];
   }
 

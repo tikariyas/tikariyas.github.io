@@ -539,9 +539,10 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-// Read-only Firebase Auth check on default app (shares Superadmin login with index.html).
-// Firestore is NEVER imported or touched — zero disturbance to SFH.
+// Read-only Firebase Auth + own user-profile check on default app (shares login with index.html).
+// Zero Firestore writes — live SFH sessions are never disturbed.
 const FIREBASE_CFG = {
   apiKey: "AIzaSyDe0qD1wnPQH5H9wewX59gj5D16aAYhIOU",
   authDomain: "sing-from-home.firebaseapp.com",
@@ -549,8 +550,10 @@ const FIREBASE_CFG = {
   appId: "1:848212321051:web:bb26a98a842eb16f21e9be"
 };
 const SUPERADMINS = ['musicsnsounds@gmail.com'];
+const STAGE_TESTER_SINGERS = ['SUREKHA TIKARIYA'];
 const fbApp = initializeApp(FIREBASE_CFG);
 const fbAuth = getAuth(fbApp);
+const fbDb = getFirestore(fbApp);
 
 const STORAGE_KEY = 'sfh_stage_sandbox_v3';
 const CHANNEL = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('sfh_stage_sandbox_v3') : null;
@@ -786,15 +789,36 @@ function pulseNotice(text, memberName = '') {
 }
 
 // ============================================================================
-// SUPERADMIN AUTH GATE (READ-ONLY)
+// SUPERADMIN & AUTHORIZED TESTER AUTH GATE (READ-ONLY)
 // ============================================================================
-onAuthStateChanged(fbAuth, (user) => {
+onAuthStateChanged(fbAuth, async (user) => {
   const email = String((user && user.email) || '').trim().toLowerCase();
   const isSuper = Boolean(user && SUPERADMINS.includes(email));
+  let isAuthorizedTester = false;
+  let testerName = '';
+
+  if (user && !isSuper) {
+    try {
+      const uSnap = await getDoc(doc(fbDb, 'users', user.uid));
+      if (uSnap.exists()) {
+        const d = uSnap.data() || {};
+        const sName = String(d.singer || '').trim().toUpperCase();
+        const uName = String(d.name || '').trim().toUpperCase();
+        if (d.status === 'approved' && (STAGE_TESTER_SINGERS.includes(sName) || STAGE_TESTER_SINGERS.includes(uName))) {
+          isAuthorizedTester = true;
+          testerName = STAGE_TESTER_SINGERS.includes(sName) ? sName : uName;
+        }
+      }
+    } catch (_e) {}
+  }
+
   const gateRoot = document.getElementById('gate_root');
   const appRoot = document.getElementById('app_root');
 
-  if (isSuper) {
+  if (isSuper || isAuthorizedTester) {
+    if (isAuthorizedTester && testerName) {
+      VIEWED_PARTICIPANT = testerName;
+    }
     gateRoot.style.display = 'none';
     appRoot.style.display = 'block';
     ensureHostAtFirst();
@@ -806,10 +830,10 @@ onAuthStateChanged(fbAuth, (user) => {
     gateRoot.style.display = 'block';
     gateRoot.innerHTML = `
       <div class="gate-card">
-        <h2 style="margin:0 0 8px;font-size:17px;color:var(--ac)">Superadmin Access Only</h2>
+        <h2 style="margin:0 0 8px;font-size:17px;color:var(--ac)">Authorized Access Only</h2>
         <p class="m" style="margin:0 0 12px">
-          The Live Stage Simulator is restricted to the Superadmin account so live Sing From Home sessions are never disturbed.
-          ${user ? `<br>Currently signed in as <b>${e(email)}</b>.` : '<br>Please sign in with the Superadmin account in the main app first.'}
+          The Live Stage Simulator is restricted to the Superadmin and authorized Stage testers so live Sing From Home sessions are never disturbed.
+          ${user ? `<br>Currently signed in as <b>${e(email)}</b>.` : '<br>Please sign in with an authorized account in the main app first.'}
         </p>
         <button class="pri" onclick="location.href='index.html'">← Return to Sing From Home</button>
       </div>
