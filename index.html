@@ -291,6 +291,47 @@ input:focus,select:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 
 }
 #cert_sig_pad{display:block;width:100%;height:130px;touch-action:none;cursor:crosshair}
 
+#quiz-timer-popup{
+  position:fixed;inset:0;z-index:88;background:rgba(15,23,42,0.66);backdrop-filter:blur(5px);
+  display:none;align-items:center;justify-content:center;padding:16px;
+}
+#quiz-timer-popup.mini{
+  inset:auto 14px 14px auto;background:transparent;backdrop-filter:none;padding:0;max-width:310px;width:calc(100vw - 28px);pointer-events:none;
+}
+#quiz-timer-popup .qtp-card{
+  background:var(--card);color:var(--fg);max-width:410px;width:100%;border-radius:16px;
+  padding:20px 18px;border:2.5px solid var(--ac);box-shadow:0 22px 54px rgba(15,23,42,0.38);
+  pointer-events:auto;transition:border-color 0.2s, box-shadow 0.2s;
+}
+#quiz-timer-popup.mini .qtp-card{padding:12px 14px;border-width:2px;box-shadow:0 12px 32px rgba(15,23,42,0.28)}
+#quiz-timer-popup .qtp-card.urgent{border-color:#dc2626;box-shadow:0 22px 54px rgba(220,38,38,0.28)}
+#quiz-timer-popup .qtp-card.paused{border-color:#64748b}
+#quiz-timer-popup .qtp-card.timeup{border-color:#16a34a;box-shadow:0 22px 54px rgba(22,163,74,0.28)}
+.qtp-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.qtp-badge{display:inline-block;padding:3px 9px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:0.4px;color:#fff;background:var(--ac);text-transform:uppercase}
+.qtp-card.urgent .qtp-badge{background:#dc2626}
+.qtp-card.paused .qtp-badge{background:#64748b}
+.qtp-card.timeup .qtp-badge{background:#16a34a}
+.qtp-clock{
+  text-align:center;font-size:52px;font-weight:900;line-height:1.05;margin:12px 0 6px;
+  font-variant-numeric:tabular-nums;color:var(--ac);letter-spacing:-0.5px;
+}
+#quiz-timer-popup.mini .qtp-clock{font-size:32px;margin:6px 0 4px}
+.qtp-card.urgent .qtp-clock{color:#dc2626}
+.qtp-card.paused .qtp-clock{color:#475569}
+.qtp-card.timeup .qtp-clock{color:#15803d;font-size:34px}
+.qtp-question{
+  text-align:center;font-size:15.5px;font-weight:700;line-height:1.4;color:var(--fg);
+  padding:8px 10px;border-radius:10px;background:var(--bg);border:1px solid var(--bd);margin:8px 0 10px;
+}
+#quiz-timer-popup.mini .qtp-question{font-size:12.5px;padding:6px 8px;margin:6px 0}
+.qtp-bar{height:10px;border-radius:6px;background:rgba(15,23,42,0.1);overflow:hidden;margin:10px 0 6px}
+.qtp-fill{height:100%;background:linear-gradient(90deg,#0f3460,#0284c7);transition:width 0.25s linear}
+.qtp-card.urgent .qtp-fill{background:linear-gradient(90deg,#ea580c,#dc2626)}
+.qtp-card.paused .qtp-fill{background:#64748b}
+.qtp-card.timeup .qtp-fill{background:#16a34a}
+.qtp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;flex-wrap:wrap}
+
 </style></head><body>
 <header>
   <div>
@@ -308,6 +349,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 
 <div id="cert-modal" onclick="if(event.target===this)closeCertModal()">
   <div class="cert-box" id="cert-modal-body"></div>
 </div>
+<div id="quiz-timer-popup" aria-live="polite"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
@@ -886,6 +928,7 @@ onAuthStateChanged(auth, async u => {
           (Array.isArray(latest.sotdList) && latest.sotdList.length > 0) ||
           (latest.sotdVote && latest.sotdVote.active) ||
           (latest.sotmVote && latest.sotmVote.active) ||
+          (latest.quizTimer && latest.quizTimer.active) ||
           (latest.theme && String(latest.theme).trim())
         );
         if (latest.active === true && latest.practice !== true && isToday && isFresh && inSchedule && hasContent) {
@@ -902,6 +945,7 @@ onAuthStateChanged(auth, async u => {
       const activeTag = document.activeElement && document.activeElement.tagName;
       const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
       if (tab === 'home' || (tab === 'songs' && songListTab === 'today' && !isTyping)) draw();
+      syncQuizTimerPopup();
     };
 
     onSnapshot(doc(fs, 'live', 'session'), snap => {
@@ -934,6 +978,133 @@ onAuthStateChanged(auth, async u => {
     $('#app').innerHTML = `<div class="c"><b>Could not initialize view</b><p class="m">${e(err && (err.message || err.code) || 'Unexpected error')}</p><p><button class="pri" onclick="location.reload()">↻ Reload</button></p></div>`;
   }
 });
+
+let QUIZ_POPUP_INTERVAL = null;
+let DISMISSED_QUIZ_ID = '';
+let QUIZ_CHIMED_START_ID = '';
+let QUIZ_CHIMED_END_ID = '';
+let QUIZ_MUTED = (() => { try { return localStorage.getItem('sfh_quiz_mute') === '1'; } catch(_x) { return false; } })();
+
+function playQuizChime(kind) {
+  if (QUIZ_MUTED) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = kind === 'end' ? [880, 659.25, 880] : [523.25, 659.25, 783.99];
+    const now = ctx.currentTime;
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.26);
+    });
+    setTimeout(() => { try { ctx.close(); } catch(_ce){} }, 900);
+  } catch (_ae) {}
+}
+
+window.dismissQuizTimerPopup = () => {
+  const qt = LIVE_SESSION && LIVE_SESSION.quizTimer;
+  if (qt && qt.id) DISMISSED_QUIZ_ID = String(qt.id);
+  const el = document.getElementById('quiz-timer-popup');
+  if (el) { el.style.display = 'none'; el.innerHTML = ''; }
+};
+
+window.toggleQuizTimerSound = () => {
+  QUIZ_MUTED = !QUIZ_MUTED;
+  try { localStorage.setItem('sfh_quiz_mute', QUIZ_MUTED ? '1' : '0'); } catch(_x) {}
+  renderQuizTimerPopupUI();
+};
+
+function renderQuizTimerPopupUI() {
+  const el = document.getElementById('quiz-timer-popup');
+  if (!el) return false;
+  const approvedUser = Boolean(U && P && (ADM || P.status === 'approved') && !isExternalJudgeOnly() && !loadErr && !CERT_VERIFY_STATE && !(showAbout && !isExternalJudgeOnly()));
+  const qt = (approvedUser && LIVE_SESSION && LIVE_SESSION.quizTimer && LIVE_SESSION.quizTimer.active) ? LIVE_SESSION.quizTimer : null;
+  if (!qt) {
+    el.style.display = 'none';
+    el.className = '';
+    el.innerHTML = '';
+    return false;
+  }
+  const qid = String(qt.id || '');
+  if (DISMISSED_QUIZ_ID && DISMISSED_QUIZ_ID === qid) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return false;
+  }
+  const now = Date.now();
+  const paused = Boolean(qt.paused);
+  const dur = Math.max(5, Number(qt.duration) || 30);
+  const endsAt = Number(qt.endsAt || 0);
+  if (!paused && endsAt > 0 && endsAt + 3500 <= now) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return false;
+  }
+  const rem = paused ? Math.max(0, Number(qt.remaining) || 0) : Math.min(dur, Math.max(0, Math.ceil((endsAt - now) / 1000)));
+  const isTimeUp = !paused && endsAt > 0 && endsAt <= now;
+  const isUrgent = !paused && !isTimeUp && rem <= 5;
+  const pct = isTimeUp ? 0 : (dur > 0 ? Math.max(0, Math.min(100, Math.round((rem / dur) * 100))) : 0);
+
+  if (qid && QUIZ_CHIMED_START_ID !== qid && !isTimeUp) {
+    QUIZ_CHIMED_START_ID = qid;
+    playQuizChime('start');
+  }
+  if (qid && isTimeUp && QUIZ_CHIMED_END_ID !== qid) {
+    QUIZ_CHIMED_END_ID = qid;
+    playQuizChime('end');
+  }
+
+  const mins = Math.floor(rem / 60);
+  const secs = rem % 60;
+  const timeText = rem >= 60 ? `${mins}:${String(secs).padStart(2, '0')}` : `${rem}s`;
+  const cardCls = isTimeUp ? 'qtp-card timeup' : (paused ? 'qtp-card paused' : (isUrgent ? 'qtp-card urgent' : 'qtp-card'));
+  const badgeText = isTimeUp ? "Time's Up!" : (paused ? 'Quiz Paused' : (isUrgent ? 'Hurry! Last Seconds' : 'Musical Quiz Timer'));
+  const isMini = Boolean(effAdm());
+
+  el.className = isMini ? 'mini' : '';
+  el.style.display = 'flex';
+  el.innerHTML = `
+    <div class="${cardCls}" role="dialog" aria-label="Musical Quiz Timer">
+      <div class="qtp-head">
+        <span class="qtp-badge">${badgeText}</span>
+        <button onclick="dismissQuizTimerPopup()" style="padding:3px 9px;font-size:11.5px;font-weight:700" title="Hide this timer on your screen">Hide</button>
+      </div>
+      <div class="qtp-clock">${isTimeUp ? "TIME'S UP!" : timeText}</div>
+      ${qt.question ? `<div class="qtp-question">${e(qt.question)}</div>` : ''}
+      <div class="qtp-bar"><div class="qtp-fill" style="width:${pct}%"></div></div>
+      <div class="qtp-foot">
+        <span class="m" style="font-size:11.5px">${qt.startedBy ? `Started by <b>${e(qt.startedBy)}</b>` : 'Live Quiz Round'} · ${dur}s</span>
+        <button onclick="toggleQuizTimerSound()" style="padding:3px 8px;font-size:11.5px">${QUIZ_MUTED ? 'Sound: Muted' : 'Sound: On'}</button>
+      </div>
+    </div>
+  `;
+  return true;
+}
+
+function syncQuizTimerPopup() {
+  const active = renderQuizTimerPopupUI();
+  if (active && !QUIZ_POPUP_INTERVAL) {
+    QUIZ_POPUP_INTERVAL = setInterval(() => {
+      const stillActive = renderQuizTimerPopupUI();
+      if (!stillActive && QUIZ_POPUP_INTERVAL) {
+        clearInterval(QUIZ_POPUP_INTERVAL);
+        QUIZ_POPUP_INTERVAL = null;
+      }
+    }, 250);
+  } else if (!active && QUIZ_POPUP_INTERVAL) {
+    clearInterval(QUIZ_POPUP_INTERVAL);
+    QUIZ_POPUP_INTERVAL = null;
+  }
+}
 
 window.login=async()=>{
   if(!$('#cs')||!$('#cs').checked){showNotice('Please tick the consent box first.');return}
@@ -1253,6 +1424,7 @@ function draw(){
   if (tab === 'home' && PUB && !effAdm()) {
     maybeAutoFlashWinnerCert();
   }
+  syncQuizTimerPopup();
 }
 const idOf=em=>(em||'').endsWith('@singfromhome-phone.app')?em.split('@')[0]:(em||'');
 const vLogin=()=>`<div class="c" style="border-left:4px solid var(--ac);background:var(--ac-light);text-align:center;padding:12px 14px">
@@ -7144,6 +7316,7 @@ window.clearStaleLiveBanner = async () => {
         sotdList: [],
         sotdVote: null,
         sotmVote: null,
+        quizTimer: null,
         sessionClearedAt: Date.now(),
         endedAt: Date.now(),
         updatedAt: Date.now()
@@ -7153,6 +7326,7 @@ window.clearStaleLiveBanner = async () => {
         setDoc(doc(fs, 'config', 'app'), { liveSession: payload }, { merge: true })
       ]);
       LIVE_SESSION = null;
+      syncQuizTimerPopup();
       draw();
       showNotice("Live Session banner closed for all participants.");
     } catch (err) {
