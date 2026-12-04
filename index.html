@@ -215,6 +215,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--ac);box-shadow:0 0 0 
 .badge-ok{color:#15803d;background:#dcfce7;font-weight:700;padding:2px 6px;border-radius:6px;font-size:11px}
 .badge-warn{color:#b45309;background:#fef3c7;font-weight:700;padding:2px 6px;border-radius:6px;font-size:11px}
 .badge-ded{color:#ea580c;background:#ffedd5;font-weight:700;padding:2px 6px;border-radius:6px;font-size:11px}
+.badge-leave{color:#1d4ed8;background:#dbeafe;font-weight:700;padding:2px 6px;border-radius:6px;font-size:11px}
 
 .sotm-card{
   border:2px solid #16a34a;
@@ -610,12 +611,12 @@ const ABOUT = {
   ],
   program: {
     intro: [
-      "SING FROM HOME is an online singing session on Zoom. Participants sing one by one, first come first perform, in two rounds.",
+      "SING FROM HOME is an online singing session on Zoom. Participants sing one by one, first come first perform, in up to 6 rounds.",
       "At the end of the session a Singer of the Day is declared, who earns a star. A singer who collects 4 stars becomes eligible for the Singer of the Month round. After one is chosen, the other 4-star singers start again from zero, while singers with 1 to 3 stars keep theirs."
     ],
     schedule: "Monday to Friday, from 8:30 pm",
     rules: [
-      "Join at least 3 sessions in a week to keep your stars. Joining fewer reduces one star.",
+      "Join at least 3 sessions in a week to keep your stars. Joining fewer reduces one star unless you pre-intimate the admin for leave.",
       "Singers who enter after the arrival cutoff time can still sing, but are not eligible for Singer of the Day.",
       "Singer of the Month finalists receive a specially designed physical G-Clef Trophy."
     ],
@@ -637,7 +638,7 @@ const fd=k=>k.slice(8)+'/'+k.slice(5,7)+'/'+k.slice(0,4);
 const fm=m=>new Date(m+'-01T00:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
 const nowM=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
 const okImg=s=>typeof s=='string'&&s.startsWith('data:image/');
-let U=null,P=null,PUB=null,SONGS=[],CONF={},AU=[],tab='home',ADM=false,IS_SUPER=false,IS_ADMIN=false,IS_JUDGE=false,IS_HOST=false,LIVE_SESSION=null,SOTM_RESULT=null,SOTM_PANEL_CACHE=null,HOLIDAYS=[],loadErr='',HDATE='',EDU='',GRT=[],BD=[],GQ=[],showAbout=location.hash=='#about',MSGS=[],AM=[],AIN=[],PL=[],PD='',PLAN=null,pendingName='',seenAdm=(()=>{try{return +localStorage.getItem('sfh_seen_adm')||0}catch(x){return 0}})(),seenPrev=0,seen=(()=>{try{return +localStorage.getItem('sfh_seen')||0}catch(x){return 0}})();
+let U=null,P=null,PUB=null,SONGS=[],CONF={},AU=[],tab='home',ADM=false,IS_SUPER=false,IS_ADMIN=false,IS_JUDGE=false,IS_HOST=false,LIVE_SESSION=null,SOTM_RESULT=null,SOTM_PANEL_CACHE=null,HOLIDAYS=[],LEAVES=[],DISMISSED_LEAVES=[],loadErr='',HDATE='',EDU='',GRT=[],BD=[],GQ=[],showAbout=location.hash=='#about',MSGS=[],AM=[],AIN=[],PL=[],PD='',PLAN=null,pendingName='',seenAdm=(()=>{try{return +localStorage.getItem('sfh_seen_adm')||0}catch(x){return 0}})(),seenPrev=0,seen=(()=>{try{return +localStorage.getItem('sfh_seen')||0}catch(x){return 0}})();
 let PREVIEW_PARTICIPANT = false;
 let PREVIEW_SINGER = '';
 const URL_PARAMS = new URLSearchParams(location.search);
@@ -691,11 +692,12 @@ let searchSongKeyword = '';
 // Rule Engine State for Superadmin Rules Tab
 let ruleEvalWeekStart = '';
 let ruleEvalPreview = null;
+let leaveListExpanded = false;
 
 let RAW_SINGERS_BEFORE_ALIAS = [];
 
 async function load(){
-  loadErr='';PUB=null;SONGS=[];CONF={};SOTM_RESULT=null;HOLIDAYS=[];RAW_SINGERS_BEFORE_ALIAS=[];
+  loadErr='';PUB=null;SONGS=[];CONF={};SOTM_RESULT=null;HOLIDAYS=[];LEAVES=[];DISMISSED_LEAVES=[];RAW_SINGERS_BEFORE_ALIAS=[];
   try{
     const r=doc(fs,'users',U.uid);let s=await getDoc(r);
     if(!s.exists()&&!ADM){
@@ -707,6 +709,8 @@ async function load(){
       const [a,ix,c]=await Promise.all([getDoc(doc(fs,'pub','data')),getDoc(doc(fs,'pub','idx')),getDoc(doc(fs,'config','app'))]);
       PUB=a.exists()?a.data():null;CONF=c.exists()?c.data():{};
       HOLIDAYS = Array.isArray(CONF.holidays) ? CONF.holidays : [];
+      LEAVES = Array.isArray(CONF.participantLeaves) ? CONF.participantLeaves : [];
+      DISMISSED_LEAVES = Array.isArray(CONF.dismissedLeaveIds) ? CONF.dismissedLeaveIds : [];
       if(ix.exists()){const ms=Object.keys(ix.data().months||{}).sort();const ds=await Promise.all(ms.map(m=>getDoc(doc(fs,'pub','songs_'+m))));SONGS=[].concat(...ds.map(d=>d.exists()?JSON.parse(d.data().json):[]))}
       else{const b=await getDoc(doc(fs,'pub','songs'));SONGS=b.exists()?(b.data().json?JSON.parse(b.data().json):(b.data().list||[])):[]}
 
@@ -1032,7 +1036,8 @@ window.submitLiveBallot = async (kind, targetSinger, score, round = 1) => {
       draw();
       showNotice(`Your vote for ${targetClean} has been recorded!`);
     } else {
-      const rnd = Number(round) === 2 ? 2 : (Number(round) === 3 ? 3 : 1);
+      const rParsed = parseInt(round, 10);
+      const rnd = (rParsed >= 1 && rParsed <= 6) ? rParsed : 1;
       const ballotKey = `${targetClean}__R${rnd}`;
       const ballotObj = {
         target: targetClean,
@@ -2814,8 +2819,14 @@ function vHome(){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
         <div style="flex:1;min-width:0">
           <b>Your position</b>
-          ${sk?`<p class="big" style="margin:3px 0 2px 0">${e(sk)}${effSuper()?' <span style="font-size:12px;color:var(--ac);font-weight:700">(Superadmin)</span>':(effAdmin()?' <span style="font-size:12px;color:var(--ac);font-weight:700">(Admin)</span>':(effHost()?' <span style="font-size:12px;color:#0284c7;font-weight:700">(Host)</span>':''))}</p>
-          <p style="margin:2px 0 0 0;line-height:1.35">Your stars: <b>${s?s.t:0}</b>${(s&&s.t>=4)?' <span style="color:var(--ac);font-weight:600">– eligible for the Singer of the Month round</span>':''}${s&&s.d&&s.d.length?'<br><span class="m">Singer of the Day: '+s.d.map(fd).join(', ')+'</span>':''}${som.filter(x=>x[1]==sk).length?'<br>Singer of the Month: <b>'+som.filter(x=>x[1]==sk).map(x=>fm(x[0])).join(', ')+'</b>':''}</p>`:'<p class="m" style="margin:3px 0 0">Your name is not linked yet. Please ask the host.</p>'}
+          ${sk?(()=>{
+            const myLeavesThisWeek = getLeavesForSingerInWeek(sk, getMondayOfWeek(tdy()));
+            const leaveNote = myLeavesThisWeek.matchingLeaves.length
+              ? `<br><span class="badge-leave" style="margin-top:3px;display:inline-block">Approved Leave (${myLeavesThisWeek.matchingLeaves.map(lv => lv.from === lv.to ? fd(lv.from) : `${fd(lv.from)}–${fd(lv.to)}`).join(', ')}) · No Star Deduction</span>`
+              : '';
+            return `<p class="big" style="margin:3px 0 2px 0">${e(sk)}${effSuper()?' <span style="font-size:12px;color:var(--ac);font-weight:700">(Superadmin)</span>':(effAdmin()?' <span style="font-size:12px;color:var(--ac);font-weight:700">(Admin)</span>':(effHost()?' <span style="font-size:12px;color:#0284c7;font-weight:700">(Host)</span>':''))}</p>
+          <p style="margin:2px 0 0 0;line-height:1.35">Your stars: <b>${s?s.t:0}</b>${(s&&s.t>=4)?' <span style="color:var(--ac);font-weight:600">– eligible for the Singer of the Month round</span>':''}${s&&s.d&&s.d.length?'<br><span class="m">Singer of the Day: '+s.d.map(fd).join(', ')+'</span>':''}${som.filter(x=>x[1]==sk).length?'<br>Singer of the Month: <b>'+som.filter(x=>x[1]==sk).map(x=>fm(x[0])).join(', ')+'</b>':''}${leaveNote}</p>`;
+          })():'<p class="m" style="margin:3px 0 0">Your name is not linked yet. Please ask the host.</p>'}
         </div>
         <div class="ph" style="width:52px;height:52px;border-radius:50%;flex:none">
           ${okImg(vp.photo)?`<img src="${vp.photo}">`:'<span class="m" style="font-size:10px;text-align:center">No photo</span>'}
@@ -2859,7 +2870,8 @@ function vHome(){
 
   if (allowLiveVoting && LIVE_SESSION && LIVE_SESSION.sotmVote && LIVE_SESSION.sotmVote.active) {
     const mv = LIVE_SESSION.sotmVote;
-    const rnd = Number(mv.round) === 2 ? 2 : (Number(mv.round) === 3 ? 3 : 1);
+    const rParsed = parseInt(mv.round, 10);
+    const rnd = (rParsed >= 1 && rParsed <= 6) ? rParsed : 1;
     const ballotKey = `${canonSinger(mv.singer)}__R${rnd}`;
     const myBallot = PLAN && PLAN.sotmBallots && (PLAN.sotmBallots[ballotKey] || (rnd === 1 ? PLAN.sotmBallots[canonSinger(mv.singer)] : null));
     const secsLeft = mv.endsAt ? Math.max(1, Math.min(30, Math.ceil((mv.endsAt - Date.now()) / 1000))) : (mv.remaining || 30);
@@ -4638,6 +4650,398 @@ function getWeekDatesMonToFri(mondayStr) {
   return dates;
 }
 
+// ==============================================================================
+// PARTICIPANTS LEAVE SYSTEM (Pre-Intimation + Admin Leave Approval + Exemption)
+// ==============================================================================
+function getParticipantLeaves() {
+  const raw = (CONF && Array.isArray(CONF.participantLeaves)) ? CONF.participantLeaves : (Array.isArray(LEAVES) ? LEAVES : []);
+  return raw
+    .filter(x => x && x.singer && x.from)
+    .map(x => {
+      const from = normDate(x.from);
+      const to = normDate(x.to || x.from) || from;
+      return {
+        ...x,
+        id: String(x.id || `${canonSinger(x.singer)}_${from}_${to}`),
+        singer: canonSinger(x.singer),
+        from: from <= to ? from : to,
+        to: from <= to ? to : from,
+        exemptWeek: x.exemptWeek !== false
+      };
+    })
+    .filter(x => x.singer && x.from);
+}
+
+function getDismissedLeaveIdSet() {
+  const raw = (CONF && Array.isArray(CONF.dismissedLeaveIds)) ? CONF.dismissedLeaveIds : (Array.isArray(DISMISSED_LEAVES) ? DISMISSED_LEAVES : []);
+  return new Set(raw.map(x => String(x || '').trim()).filter(Boolean));
+}
+
+function getLeavesForSingerInWeek(singerName, monStr, attendedSet = null, holidaysArr = null) {
+  const cn = canonSinger(singerName);
+  const weekDates = getWeekDatesMonToFri(monStr);
+  const holSet = new Set((holidaysArr || HOLIDAYS || []).map(normDate));
+  const leaves = getParticipantLeaves().filter(lv => lv.singer === cn);
+  const matchingLeaves = leaves.filter(lv => weekDates.some(d => !holSet.has(d) && d >= lv.from && d <= lv.to));
+  const leaveDates = [];
+  weekDates.forEach(d => {
+    if (holSet.has(d)) return;
+    if (attendedSet && attendedSet.has(d)) return;
+    if (matchingLeaves.some(lv => d >= lv.from && d <= lv.to)) {
+      leaveDates.push(d);
+    }
+  });
+  return {
+    weekDates,
+    matchingLeaves,
+    leaveDates,
+    hasFullWeekExemption: matchingLeaves.some(lv => lv.exemptWeek !== false)
+  };
+}
+
+function getPendingLeaveRequests() {
+  const approvedIds = new Set(getParticipantLeaves().map(x => String(x.id)));
+  const dismissedIds = getDismissedLeaveIdSet();
+  const map = new Map();
+
+  const addReq = req => {
+    if (!req || !req.id) return;
+    const id = String(req.id);
+    if (approvedIds.has(id) || dismissedIds.has(id)) return;
+    if (req.status && req.status !== 'pending') return;
+    if (!map.has(id)) map.set(id, req);
+  };
+
+  (AIN || []).forEach(m => {
+    if (m && m.type === 'leave_request') {
+      const id = String(m.leaveId || m.id || '');
+      if (!id) return;
+      addReq({
+        id,
+        uid: m.uid || '',
+        singer: canonSinger(m.singer || m.name || ''),
+        from: normDate(m.from || ''),
+        to: normDate(m.to || m.from || ''),
+        reason: String(m.reason || '').trim(),
+        ts: Number(m.ts) || 0,
+        inboxId: m.id || ''
+      });
+    }
+  });
+
+  (AU || []).forEach(u => {
+    if (!u || !Array.isArray(u.leaveRequests)) return;
+    u.leaveRequests.forEach(lr => {
+      if (!lr || !lr.id) return;
+      addReq({
+        id: String(lr.id),
+        uid: u.id || lr.uid || '',
+        singer: canonSinger(lr.singer || u.singer || u.name || ''),
+        from: normDate(lr.from || ''),
+        to: normDate(lr.to || lr.from || ''),
+        reason: String(lr.reason || '').trim(),
+        ts: Number(lr.ts) || 0,
+        status: lr.status || 'pending'
+      });
+    });
+  });
+
+  return [...map.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+window.setLeaveDatePreset = (prefix, mode) => {
+  const fEl = $('#' + prefix + '_from');
+  const tEl = $('#' + prefix + '_to');
+  if (!fEl || !tEl) return;
+  if (mode === 'week') {
+    const base = fEl.value || tdy();
+    const mon = getMondayOfWeek(base);
+    const friList = getWeekDatesMonToFri(mon);
+    fEl.value = friList[0];
+    tEl.value = friList[4];
+  } else {
+    const d = tdy();
+    fEl.value = d;
+    tEl.value = d;
+  }
+};
+
+window.submitParticipantLeave = async () => {
+  if (PREVIEW_PARTICIPANT && PREVIEW_SINGER) {
+    showNotice('Switch preview to "My own account" to submit a leave intimation.');
+    return;
+  }
+  const from = normDate(($('#lv_from') && $('#lv_from').value) || '');
+  const toRaw = normDate(($('#lv_to') && $('#lv_to').value) || '');
+  const to = toRaw || from;
+  const reason = (($('#lv_reason') && $('#lv_reason').value) || '').trim();
+  const singer = canonSinger((P && (P.singer || P.name)) || (U && U.displayName) || '');
+  if (!singer) { showNotice('Your name is not linked yet. Please ask the host.'); return; }
+  if (!from) { showNotice('Please select a leave date.'); return; }
+  if (to < from) { showNotice('End date cannot be before start date.'); return; }
+  if (!reason) { showNotice('Please enter a brief reason for your inability to join.'); return; }
+
+  const leaveId = 'lv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  const nowTs = Date.now();
+  const reqObj = {
+    id: leaveId,
+    uid: U.uid,
+    singer,
+    from,
+    to,
+    reason: reason.slice(0, 300),
+    status: 'pending',
+    ts: nowTs
+  };
+
+  try {
+    const nextReqs = [...(Array.isArray(P && P.leaveRequests) ? P.leaveRequests : []), reqObj].slice(-30);
+    await updateDoc(doc(fs, 'users', U.uid), { leaveRequests: nextReqs, updatedAt: nowTs });
+    if (P) P.leaveRequests = nextReqs;
+
+    const dateText = from === to ? fd(from) : `${fd(from)} to ${fd(to)}`;
+    await addDoc(collection(fs, 'inbox'), {
+      type: 'leave_request',
+      leaveId,
+      uid: U.uid,
+      name: singer,
+      singer,
+      from,
+      to,
+      reason: reqObj.reason,
+      text: `[LEAVE INTIMATION] Unable to join on ${dateText} — Reason: ${reqObj.reason}`,
+      ts: nowTs
+    });
+
+    if ($('#lv_reason')) $('#lv_reason').value = '';
+    draw();
+    showNotice(`Your pre-intimation for ${dateText} has been sent to the admin. Once approved as leave, no weekly star deduction will apply.`, 'Leave Intimation Sent');
+  } catch (err) {
+    showNotice('Could not submit leave intimation: ' + (err.code || err.message));
+  }
+};
+
+window.cancelParticipantLeave = async (leaveId) => {
+  if (PREVIEW_PARTICIPANT && PREVIEW_SINGER) return;
+  showConfirm('Withdraw this pending leave request?', async () => {
+    try {
+      const nextReqs = (Array.isArray(P && P.leaveRequests) ? P.leaveRequests : []).filter(x => String(x.id) !== String(leaveId));
+      await updateDoc(doc(fs, 'users', U.uid), { leaveRequests: nextReqs, updatedAt: Date.now() });
+      if (P) P.leaveRequests = nextReqs;
+      draw();
+      showNotice('Pending leave request withdrawn.');
+    } catch (err) {
+      showNotice('Failed to withdraw request: ' + (err.code || err.message));
+    }
+  }, 'Withdraw Leave Request');
+};
+
+async function saveParticipantLeavesToCloud(nextLeaves, nextDismissed = null) {
+  const patch = { participantLeaves: nextLeaves };
+  if (nextDismissed !== null) patch.dismissedLeaveIds = nextDismissed;
+  await setDoc(doc(fs, 'config', 'app'), { ...CONF, ...patch }, { merge: true });
+  CONF.participantLeaves = nextLeaves;
+  LEAVES = nextLeaves;
+  if (nextDismissed !== null) {
+    CONF.dismissedLeaveIds = nextDismissed;
+    DISMISSED_LEAVES = nextDismissed;
+  }
+  ruleEvalPreview = null;
+}
+
+async function syncUserLeaveRequestStatus(uid, leaveId, status) {
+  if (!uid || !leaveId) return;
+  try {
+    const uRec = AU.find(u => u.id === uid);
+    if (uRec && Array.isArray(uRec.leaveRequests)) {
+      const nextReqs = uRec.leaveRequests.map(lr => String(lr.id) === String(leaveId) ? { ...lr, status, updatedAt: Date.now() } : lr);
+      await updateDoc(doc(fs, 'users', uid), { leaveRequests: nextReqs, updatedAt: Date.now() });
+      uRec.leaveRequests = nextReqs;
+    }
+  } catch (_ue) {}
+}
+
+window.approveLeaveRequest = async (leaveId) => {
+  if (!effAdm()) return;
+  const pending = getPendingLeaveRequests();
+  const req = pending.find(x => String(x.id) === String(leaveId));
+  if (!req) return;
+  const exBox = $('#pend_ex_' + leaveId);
+  const exemptWeek = exBox ? !!exBox.checked : true;
+  const approver = canonSinger((P && (P.singer || P.name)) || (U && U.displayName) || 'ADMIN');
+
+  const newEntry = {
+    id: String(req.id),
+    singer: canonSinger(req.singer),
+    uid: req.uid || '',
+    from: normDate(req.from),
+    to: normDate(req.to || req.from),
+    reason: req.reason || 'Pre-intimated to admin',
+    exemptWeek,
+    source: 'participant',
+    intimatedAt: req.ts || Date.now(),
+    approvedBy: approver,
+    approvedAt: Date.now()
+  };
+
+  try {
+    const existing = getParticipantLeaves().filter(x => String(x.id) !== newEntry.id);
+    const nextLeaves = [newEntry, ...existing];
+    await saveParticipantLeavesToCloud(nextLeaves);
+    await syncUserLeaveRequestStatus(req.uid, req.id, 'approved');
+
+    if (req.uid) {
+      const dtTxt = newEntry.from === newEntry.to ? fd(newEntry.from) : `${fd(newEntry.from)} to ${fd(newEntry.to)}`;
+      try {
+        await addDoc(collection(fs, 'msgs'), {
+          title: 'Leave Approved (No Star Deduction)',
+          body: `Hello ${newEntry.singer},\n\nYour pre-intimated leave request for ${dtTxt}${newEntry.reason ? ` (${newEntry.reason})` : ''} has been approved and counted as leave.\n\nNo weekly star deduction rule will apply for this leave period.`,
+          to: req.uid,
+          toName: newEntry.singer,
+          ts: Date.now()
+        });
+      } catch (_me) {}
+    }
+
+    await loadAdm();
+    draw();
+    showNotice(`Leave approved for ${newEntry.singer}. No star deduction will apply.`, 'Leave Approved');
+  } catch (err) {
+    showNotice('Failed to approve leave: ' + (err.code || err.message));
+  }
+};
+
+window.declineLeaveRequest = async (leaveId) => {
+  if (!effAdm()) return;
+  const pending = getPendingLeaveRequests();
+  const req = pending.find(x => String(x.id) === String(leaveId));
+  if (!req) return;
+  showConfirm(`Decline leave request from ${req.singer}?`, async () => {
+    try {
+      const nextDismissed = [...new Set([...getDismissedLeaveIdSet(), String(req.id)])];
+      await saveParticipantLeavesToCloud(getParticipantLeaves(), nextDismissed);
+      await syncUserLeaveRequestStatus(req.uid, req.id, 'declined');
+      await loadAdm();
+      draw();
+      showNotice(`Leave request from ${req.singer} declined.`);
+    } catch (err) {
+      showNotice('Failed to decline leave: ' + (err.code || err.message));
+    }
+  }, 'Decline Leave Request');
+};
+
+window.adminRecordLeave = async () => {
+  if (!effAdm()) return;
+  const singer = canonSinger(($('#adm_lv_singer') && $('#adm_lv_singer').value) || '');
+  const from = normDate(($('#adm_lv_from') && $('#adm_lv_from').value) || '');
+  const toRaw = normDate(($('#adm_lv_to') && $('#adm_lv_to').value) || '');
+  const to = toRaw || from;
+  const reason = (($('#adm_lv_reason') && $('#adm_lv_reason').value) || '').trim() || 'Pre-intimated to admin';
+  const exemptWeek = $('#adm_lv_exempt') ? !!$('#adm_lv_exempt').checked : true;
+  if (!singer) { showNotice('Select or enter the participant singer name.'); return; }
+  if (!from) { showNotice('Select leave start date.'); return; }
+  if (to < from) { showNotice('End date cannot be before start date.'); return; }
+
+  const userRec = AU.find(u => canonSinger(u.singer || u.name || '') === singer);
+  const approver = canonSinger((P && (P.singer || P.name)) || (U && U.displayName) || 'ADMIN');
+  const newEntry = {
+    id: 'lv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    singer,
+    uid: userRec ? userRec.id : '',
+    from,
+    to,
+    reason: reason.slice(0, 300),
+    exemptWeek,
+    source: 'admin',
+    intimatedAt: Date.now(),
+    approvedBy: approver,
+    approvedAt: Date.now()
+  };
+
+  try {
+    const nextLeaves = [newEntry, ...getParticipantLeaves()];
+    await saveParticipantLeavesToCloud(nextLeaves);
+    if (userRec && userRec.id) {
+      const dtTxt = from === to ? fd(from) : `${fd(from)} to ${fd(to)}`;
+      try {
+        await addDoc(collection(fs, 'msgs'), {
+          title: 'Pre-Intimated Leave Recorded',
+          body: `Hello ${singer},\n\nYour pre-intimation about inability to join (${dtTxt}${reason ? ` — ${reason}` : ''}) has been recorded as an approved leave.\n\nNo weekly star deduction rule will apply.`,
+          to: userRec.id,
+          toName: singer,
+          ts: Date.now()
+        });
+      } catch (_me) {}
+    }
+    if ($('#adm_lv_singer')) $('#adm_lv_singer').value = '';
+    if ($('#adm_lv_reason')) $('#adm_lv_reason').value = '';
+    draw();
+    showNotice(`Approved leave recorded for ${singer} (${from === to ? fd(from) : fd(from) + ' – ' + fd(to)}).`, 'Leave Recorded');
+  } catch (err) {
+    showNotice('Failed to record leave: ' + (err.code || err.message));
+  }
+};
+
+window.removeApprovedLeave = async (leaveId) => {
+  if (!effAdm()) return;
+  showConfirm('Remove this approved leave record?', async () => {
+    try {
+      const nextLeaves = getParticipantLeaves().filter(x => String(x.id) !== String(leaveId));
+      await saveParticipantLeavesToCloud(nextLeaves);
+      draw();
+    } catch (err) {
+      showNotice('Failed to remove leave: ' + (err.code || err.message));
+    }
+  }, 'Remove Leave Record');
+};
+
+window.toggleLeaveListExpanded = () => {
+  leaveListExpanded = !leaveListExpanded;
+  draw();
+};
+
+window.prefillAdminLeaveFromMsg = (singerName, noteText) => {
+  const inp = $('#adm_lv_singer');
+  const rInp = $('#adm_lv_reason');
+  if (inp) inp.value = canonSinger(singerName || '');
+  if (rInp) rInp.value = String(noteText || 'Pre-intimated via message').slice(0, 140);
+  const card = document.getElementById('adm_leave_card');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if (inp) inp.focus();
+};
+
+window.quickGrantWeekLeave = async (singerName, monStr) => {
+  if (!IS_SUPER) return;
+  const singer = canonSinger(singerName);
+  const weekDates = getWeekDatesMonToFri(monStr || ruleEvalWeekStart || getMondayOfWeek(tdy()));
+  const from = weekDates[0];
+  const to = weekDates[4];
+  showConfirm(`Count week ${fd(from)} – ${fd(to)} as Pre-Intimated Leave for ${singer} (no star deduction applied)?`, async () => {
+    try {
+      const userRec = AU.find(u => canonSinger(u.singer || u.name || '') === singer);
+      const approver = canonSinger((P && (P.singer || P.name)) || (U && U.displayName) || 'SUPERADMIN');
+      const newEntry = {
+        id: 'lv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        singer,
+        uid: userRec ? userRec.id : '',
+        from,
+        to,
+        reason: 'Pre-intimated to admin (Weekly Leave)',
+        exemptWeek: true,
+        source: 'admin',
+        intimatedAt: Date.now(),
+        approvedBy: approver,
+        approvedAt: Date.now()
+      };
+      const nextLeaves = [newEntry, ...getParticipantLeaves()];
+      await saveParticipantLeavesToCloud(nextLeaves);
+      previewWeeklyAttendanceRule();
+    } catch (err) {
+      showNotice('Failed to grant leave: ' + (err.code || err.message));
+    }
+  }, 'Grant Pre-Intimated Leave');
+};
+
 window.addHolidayDate = async () => {
   const hd = ($('#rule_hol_date').value || '').trim();
   if (!hd) { showNotice('Please pick a holiday date.'); return; }
@@ -4709,6 +5113,14 @@ window.previewWeeklyAttendanceRule = () => {
     });
     const daysAttended = attendedDates.size;
 
+    // Check Pre-Intimated Leave Exemption for this Mon-Fri week
+    const leaveInfo = getLeavesForSingerInWeek(singerName, mon, attendedDates, HOLIDAYS);
+    const leaveDaysCount = leaveInfo.leaveDates.length;
+    const effectiveDays = daysAttended + leaveDaysCount;
+    const hasLeave = leaveInfo.matchingLeaves.length > 0;
+    const isLeaveExempt = hasLeave && (leaveInfo.hasFullWeekExemption || effectiveDays >= requiredDays);
+    const leaveReasons = [...new Set(leaveInfo.matchingLeaves.map(lv => lv.reason).filter(Boolean))].join('; ');
+
     // Check New Joiner Exemption: Joined during this specific week (first song ever is in weekDates after Monday)
     const firstDate = firstSongDateMap[singerName] || '';
     const isNewJoinerThisWeek = firstDate && weekDates.includes(firstDate) && firstDate > weekDates[0];
@@ -4719,14 +5131,17 @@ window.previewWeeklyAttendanceRule = () => {
 
     if (daysAttended >= requiredDays) {
       status = 'SAFE';
-      reason = `Attended ${daysAttended}/${requiredDays} required days — Star(s) safe`;
+      reason = `Attended ${daysAttended}/${requiredDays} required days${leaveDaysCount ? ` (+ ${leaveDaysCount} leave)` : ''} — Star(s) safe`;
+    } else if (isLeaveExempt) {
+      status = 'LEAVE';
+      reason = `Pre-intimated Leave (${leaveDaysCount}d${leaveReasons ? `: ${leaveReasons}` : ''}) — No star deduction applied`;
     } else if (isNewJoinerThisWeek) {
       status = 'EXEMPT';
       reason = `New participant exemption (joined ${fd(firstDate)}) — Star(s) safe`;
     } else {
       status = 'DEDUCT';
       newStars = Math.max(0, currentStars - 1);
-      reason = `Attended ${daysAttended}/${requiredDays} required days — 1 star deducted (${currentStars} → ${newStars})`;
+      reason = `Attended ${daysAttended}/${requiredDays} required days${leaveDaysCount ? ` (+ ${leaveDaysCount} leave)` : ''} — 1 star deducted (${currentStars} → ${newStars})`;
     }
 
     // Find user UID to send clear notification message
@@ -4738,6 +5153,7 @@ window.previewWeeklyAttendanceRule = () => {
       currentStars,
       newStars,
       daysAttended,
+      leaveDaysCount,
       requiredDays,
       status,
       reason
@@ -4779,7 +5195,7 @@ window.applyWeeklyAttendanceRule = () => {
         if (item.uid) {
           await addDoc(collection(fs, 'msgs'), {
             title: 'Weekly Attendance & Star Update',
-            body: `Hello ${item.singer},\n\nPer the SING FROM HOME attendance rule (minimum ${item.requiredDays} sessions required for the week of ${fd(ruleEvalPreview.mon)}), you attended ${item.daysAttended} session(s) this week.\n\nAs a result, 1 star has been deducted from your balance (${item.currentStars} ★ → ${item.newStars} ★).\n\nJoin at least 3 sessions next week to keep your stars safe!`,
+            body: `Hello ${item.singer},\n\nPer the SING FROM HOME attendance rule (minimum ${item.requiredDays} sessions required for the week of ${fd(ruleEvalPreview.mon)}), you attended ${item.daysAttended} session(s) this week.\n\nAs a result, 1 star has been deducted from your balance (${item.currentStars} ★ → ${item.newStars} ★).\n\nJoin at least 3 sessions next week (or pre-intimate the admin for leave) to keep your stars safe!`,
             to: item.uid,
             toName: item.singer,
             ts: Date.now()
@@ -5111,6 +5527,7 @@ function vRules() {
       3. <b>Post-SOTM Reset:</b> After an SOTM winner is declared, all participants with <b>4 stars reset to 0 stars</b>. Participants with <b>1 to 3 stars are unaffected</b> and keep their exact stars.<br>
       4. <b>Weekly Attendance Rule (Mon–Fri):</b> Attending fewer than <b>3 sessions</b> in a week deducts <b>1 star</b> (with a clear automated message sent to the participant). Missing 4 consecutive weeks (1 month) reduces 4 stars down to 0.<br>
       5. <b>Exemptions:</b><br>
+      &nbsp;&nbsp;• <i>Pre-Intimated Leave Exemption:</i> If a participant pre-intimates the admin about inability to join, it is counted as approved leave and <b>no star deduction applies</b>.<br>
       &nbsp;&nbsp;• <i>New Participant Exemption:</i> A new singer joining mid-week (e.g., on Friday for 1 day) keeps their earned star safe for that joining week.<br>
       &nbsp;&nbsp;• <i>Host Holiday Exemption:</i> If the host declares 1 holiday in a week, minimum attendance drops from 3 days to <b>2 days</b>.
     </div>
@@ -5147,9 +5564,19 @@ function vRules() {
   </div>`;
 
   // Card 4: Weekly Attendance Evaluator & Star Deduction
+  const pendingLeavesCnt = getPendingLeaveRequests().length;
+  const weekRangeDates = getWeekDatesMonToFri(defaultMon);
+  const holSetRules = new Set((HOLIDAYS || []).map(normDate));
+  const weekApprovedLeaves = getParticipantLeaves().filter(lv => weekRangeDates.some(d => !holSetRules.has(d) && d >= lv.from && d <= lv.to));
   h += `<div class="c">
-    <b>3. Weekly Attendance Check & Star Deduction</b>
-    <p class="m" style="margin:4px 0 8px">Select any date in the target week (Mon–Fri) to evaluate attendance, apply exemptions, deduct 1 star where applicable, and notify participants.</p>
+    <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
+      <b>3. Weekly Attendance Check & Star Deduction</b>
+      <button onclick="go('adm')" style="font-size:11.5px;padding:3px 9px">Manage Leaves${pendingLeavesCnt ? ` (${pendingLeavesCnt} Pending)` : ''}</button>
+    </div>
+    <p class="m" style="margin:4px 0 8px">Select any date in the target week (Mon–Fri) to evaluate attendance, apply leave & holiday exemptions, deduct 1 star where applicable, and notify participants.</p>
+    ${weekApprovedLeaves.length ? `<div style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;font-size:12px;color:#1e40af">
+      <b>Approved Leaves in Selected Week (${weekApprovedLeaves.length}):</b> ${weekApprovedLeaves.map(lv => `${e(lv.singer)} (${lv.from === lv.to ? fd(lv.from) : `${fd(lv.from)}–${fd(lv.to)}`})`).join(' · ')}
+    </div>` : ''}
     <div class="row">
       <label class="m">Week Starting (Monday)
         <input type="date" value="${defaultMon}" onchange="setRuleEvalWeek(this.value)">
@@ -5176,12 +5603,14 @@ function vRules() {
               <tr>
                 <td><b>${e(r.singer)}</b></td>
                 <td class="n">${r.currentStars}★</td>
-                <td class="n">${r.daysAttended}/${r.requiredDays}</td>
+                <td class="n">${r.daysAttended}/${r.requiredDays}${r.leaveDaysCount ? `<div class="m" style="font-size:10.5px;color:#1d4ed8">+${r.leaveDaysCount} leave</div>` : ''}</td>
                 <td>
                   ${r.status === 'SAFE' ? `<span class="badge-ok">Safe</span> ` : ''}
+                  ${r.status === 'LEAVE' ? `<span class="badge-leave">On Leave</span> ` : ''}
                   ${r.status === 'EXEMPT' ? `<span class="badge-warn">Exempt</span> ` : ''}
                   ${r.status === 'DEDUCT' ? `<span class="badge-ded">-1 Star (${r.currentStars}→${r.newStars})</span> ` : ''}
                   <span class="m" style="font-size:12px">${e(r.reason)}</span>
+                  ${r.status === 'DEDUCT' ? ` <button onclick="quickGrantWeekLeave('${e(r.singer).replace(/'/g, "\\'")}','${ruleEvalPreview.mon}')" style="margin-left:4px;padding:1px 6px;font-size:11px">+ Grant Leave</button>` : ''}
                 </td>
               </tr>
             `).join('')}
@@ -5190,7 +5619,7 @@ function vRules() {
             <p style="margin:10px 0 0;text-align:right">
               <button class="danger" onclick="applyWeeklyAttendanceRule()">Apply Deductions & Send Messages</button>
             </p>
-          ` : '<p class="m" style="margin:8px 0 0">All star holders met the attendance requirement or are exempt.</p>'}
+          ` : '<p class="m" style="margin:8px 0 0">All star holders met the attendance requirement or are exempt (including approved leaves).</p>'}
         ` : '<p class="m" style="margin-top:8px">No participants currently hold stars to evaluate.</p>'}
       </div>
     ` : ''}
@@ -5272,12 +5701,60 @@ window.forgotPw=async()=>{const raw=($('#lid').value||'').trim();
 
 const tdy=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 async function loadPlan(){try{const s=await getDoc(doc(fs,'plans',tdy()+'_'+U.uid));PLAN=s.exists()?s.data():null}catch(x){PLAN=null}}
-function vToday(){const pl=(PLAN&&PLAN.songs)||[];
-  return `<div class="c"><b>Songs for today – ${fd(tdy())}</b><p class="m">Tell the host which songs you plan to sing today, up to 3. You can change them until the session starts.</p>
-${[0,1,2].map(i=>`<input id="ps${i}" placeholder="Song ${i+1}" value="${e(pl[i]||'')}" style="width:100%;margin-top:8px;text-transform:uppercase">`).join('')}
+function vToday(){
+  const pl=(PLAN&&PLAN.songs)||[];
+  const vp = curP();
+  const sk = canonSinger(vp.singer || vp.name || '');
+  const ro = PREVIEW_PARTICIPANT && !!PREVIEW_SINGER;
+  const approvedIds = new Set();
+  const myLeaves = [];
+  getParticipantLeaves().filter(lv => lv.singer === sk).forEach(lv => {
+    approvedIds.add(String(lv.id));
+    myLeaves.push({ ...lv, status: 'approved' });
+  });
+  const dismissedIds = getDismissedLeaveIdSet();
+  (Array.isArray(vp.leaveRequests) ? vp.leaveRequests : []).forEach(lr => {
+    if (!lr || !lr.id || approvedIds.has(String(lr.id))) return;
+    const st = dismissedIds.has(String(lr.id)) ? 'declined' : (lr.status || 'pending');
+    myLeaves.push({ ...lr, status: st });
+  });
+  myLeaves.sort((a, b) => (b.from || '').localeCompare(a.from || '') || (b.ts || 0) - (a.ts || 0));
+
+  return `<div class="c"><b>Songs for today – ${fd(tdy())}</b><p class="m">Tell the host which songs you plan to sing today, up to 6. You can change them until the session starts.</p>
+${[0,1,2,3,4,5].map(i=>`<input id="ps${i}" placeholder="Song ${i+1}" value="${e(pl[i]||'')}" style="width:100%;margin-top:8px;text-transform:uppercase">`).join('')}
 <p style="margin-top:10px"><button class="pri" onclick="savePlan()">${PLAN?'Update':'Save'} my songs</button> ${PLAN?'<button onclick="clearPlan()">Remove</button>':''}</p>
-${PLAN?`<p class="m">First saved at ${fdt(PLAN.ts)}. The host sees the list in the order people saved it.</p>`:''}</div>`}
-window.savePlan=async()=>{const sg=[0,1,2].map(i=>$('#ps'+i).value.trim().toUpperCase()).filter(Boolean);
+${PLAN?`<p class="m">First saved at ${fdt(PLAN.ts)}. The host sees the list in the order people saved it.</p>`:''}</div>
+<div class="c" style="border-left:4px solid #1d4ed8">
+  <b>Pre-Intimate Leave (Unable to Join)</b>
+  <p class="m" style="margin:3px 0 8px">Cannot join a session? Pre-intimate the admin in advance so those date(s) count as approved leave with <b>no weekly star deduction</b>.</p>
+  <div class="row" style="gap:6px;margin-bottom:6px">
+    <button type="button" onclick="setLeaveDatePreset('lv','today')" style="font-size:11.5px;padding:3px 9px">Today</button>
+    <button type="button" onclick="setLeaveDatePreset('lv','week')" style="font-size:11.5px;padding:3px 9px">This Week (Mon–Fri)</button>
+  </div>
+  <div class="f">
+    <label>From Date<input type="date" id="lv_from" value="${tdy()}" ${ro?'disabled':''}></label>
+    <label>To Date<input type="date" id="lv_to" value="${tdy()}" ${ro?'disabled':''}></label>
+  </div>
+  <input id="lv_reason" placeholder="Reason for leave (e.g. Travelling, family function, unwell)" maxlength="300" style="width:100%;margin-top:8px" ${ro?'readonly':''}>
+  <p style="margin:10px 0 0"><button class="pri" onclick="submitParticipantLeave()">Pre-Intimate Admin (Apply Leave)</button></p>
+  ${myLeaves.length ? `<div style="margin-top:12px;padding-top:8px;border-top:1px solid var(--bd)">
+    <div class="m" style="font-weight:700;margin-bottom:6px">Your Leave Record (${myLeaves.length}):</div>
+    ${myLeaves.slice(0, 10).map(lv => {
+      const dtTxt = lv.from === (lv.to || lv.from) ? fd(lv.from) : `${fd(lv.from)} – ${fd(lv.to)}`;
+      const badge = lv.status === 'approved'
+        ? '<span class="badge-leave">Approved Leave · No Star Deduction</span>'
+        : (lv.status === 'declined' ? '<span class="badge-ded">Declined</span>' : '<span class="badge-warn">Pending Admin Approval</span>');
+      return `<div style="padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);margin-bottom:6px">
+        <div class="row" style="justify-content:space-between;gap:6px">
+          <b>${e(dtTxt)}</b>
+          <div class="row" style="gap:6px">${badge}${(!ro && lv.status === 'pending') ? `<button onclick="cancelParticipantLeave('${e(lv.id)}')" style="padding:2px 7px;font-size:11px">Cancel</button>` : ''}</div>
+        </div>
+        ${lv.reason ? `<div class="m" style="font-size:12px;margin-top:2px">${e(lv.reason)}</div>` : ''}
+      </div>`;
+    }).join('')}
+  </div>` : ''}
+</div>`}
+window.savePlan=async()=>{const sg=[0,1,2,3,4,5].map(i=>$('#ps'+i).value.trim().toUpperCase()).filter(Boolean);
   if(!sg.length){showNotice('Enter at least one song.');return}
   if(!P.singer){showNotice('Your name is not linked yet. Please ask the host.');return}
   try{const d=tdy(),now=Date.now();await setDoc(doc(fs,'plans',d+'_'+U.uid),{uid:U.uid,date:d,singer:P.singer,songs:sg,note:'',ts:PLAN?PLAN.ts:now,upd:now},{merge:true});await loadPlan();draw();showNotice('Saved');}
@@ -5301,7 +5778,7 @@ async function loadMsgs(){try{
   const b=await getDocs(query(collection(fs,'msgs'),where('to','==',U.uid)));
   MSGS=[...a.docs,...b.docs].map(d=>({id:d.id,...d.data()})).sort((x,y)=>y.ts-x.ts);
 }catch(x){MSGS=[]}}
-function vMsg(){return `<div class="c"><b>Message to the host</b><textarea id="hm" rows="3" maxlength="500" placeholder="Write your message to the host" style="width:100%;margin-top:8px"></textarea><p style="margin-top:10px"><button class="pri" onclick="sendHost()">Send to host</button></p><p class="m">The host can reply here in your Messages.</p></div><div class="c"><b>Messages from the host</b></div>`+(MSGS.length?MSGS.map(m=>`<div class="c"><div class="row" style="justify-content:space-between"><b>${e(m.title)}</b>${m.ts>seenPrev?'<span class="zm" style="padding:2px 8px;font-size:11px;border-radius:6px">NEW</span>':''}</div><p class="m" style="margin:2px 0 6px">${fdt(m.ts)}</p><div style="white-space:pre-wrap">${e(m.body)}</div></div>`).join(''):'<div class="c"><p class="m">No messages yet.</p></div>')}
+function vMsg(){return `<div class="c" style="border-left:4px solid #1d4ed8;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><b>Unable to join a session?</b><div class="m">Pre-intimate admin as leave so no weekly star deduction applies.</div></div><button class="pri" onclick="go('today')">Pre-Intimate Leave →</button></div><div class="c"><b>Message to the host</b><textarea id="hm" rows="3" maxlength="500" placeholder="Write your message to the host" style="width:100%;margin-top:8px"></textarea><p style="margin-top:10px"><button class="pri" onclick="sendHost()">Send to host</button></p><p class="m">The host can reply here in your Messages.</p></div><div class="c"><b>Messages from the host</b></div>`+(MSGS.length?MSGS.map(m=>`<div class="c"><div class="row" style="justify-content:space-between"><b>${e(m.title)}</b>${m.ts>seenPrev?'<span class="zm" style="padding:2px 8px;font-size:11px;border-radius:6px">NEW</span>':''}</div><p class="m" style="margin:2px 0 6px">${fdt(m.ts)}</p><div style="white-space:pre-wrap">${e(m.body)}</div></div>`).join(''):'<div class="c"><p class="m">No messages yet.</p></div>')}
 window.sendMsg=async()=>{const t=$('#mt').value.trim(),b=$('#mb').value.trim(),to=$('#mto').value;
   if(!t||!b){showNotice('Write a title and a message');return}
   const nm=to=='all'?'All participants':$('#mto').selectedOptions[0].text;
@@ -5514,6 +5991,78 @@ function vAdm(){
 
   const songIdMgrCard = effSuper() ? renderSongIdManagerCard() : '';
 
+  const pendingLeaveReqs = getPendingLeaveRequests();
+  const approvedLeavesList = getParticipantLeaves().slice().sort((a, b) => (b.approvedAt || 0) - (a.approvedAt || 0) || (b.from || '').localeCompare(a.from || ''));
+  const shownLeaves = leaveListExpanded ? approvedLeavesList : approvedLeavesList.slice(0, 10);
+  const leaveAdminCard = `<div class="c" id="adm_leave_card" style="border-left:4px solid #1d4ed8">
+    <div class="row" style="justify-content:space-between;gap:8px">
+      <b>Participant Leave System (${pendingLeaveReqs.length} Pending · ${approvedLeavesList.length} Approved)</b>
+      ${approvedLeavesList.length > 10 ? `<button onclick="toggleLeaveListExpanded()" style="font-size:11.5px;padding:3px 9px">${leaveListExpanded ? 'Show Less ▲' : `Show All (${approvedLeavesList.length}) ▼`}</button>` : ''}
+    </div>
+    <p class="m" style="margin:3px 0 8px">Approve participant leave intimations or record pre-intimated leaves directly. Approved leaves are exempt from the weekly star deduction rule.</p>
+
+    ${pendingLeaveReqs.length ? `<div style="margin-bottom:10px">
+      <div class="m" style="font-weight:700;color:#b45309;margin-bottom:6px">Pending Leave Intimations (${pendingLeaveReqs.length}):</div>
+      ${pendingLeaveReqs.map(lr => {
+        const dtTxt = lr.from === (lr.to || lr.from) ? fd(lr.from) : `${fd(lr.from)} – ${fd(lr.to)}`;
+        return `<div style="padding:8px 10px;border:1px solid #fcd34d;border-radius:8px;background:#fffbeb;margin-bottom:6px">
+          <div class="row" style="justify-content:space-between;gap:6px">
+            <span><b>${e(lr.singer)}</b> · <b>${e(dtTxt)}</b></span>
+            ${lr.ts ? `<span class="m" style="font-size:11.5px">${fdt(lr.ts)}</span>` : ''}
+          </div>
+          ${lr.reason ? `<div style="font-size:12.5px;margin:4px 0">${e(lr.reason)}</div>` : ''}
+          <label class="m" style="display:flex;align-items:center;gap:6px;margin:6px 0;font-size:12px">
+            <input type="checkbox" id="pend_ex_${e(lr.id)}" checked>
+            <span>Count as Leave — No weekly star deduction applied</span>
+          </label>
+          <div class="row" style="gap:6px">
+            <button class="pri" style="padding:4px 10px;font-size:12px" onclick="approveLeaveRequest('${e(lr.id)}')">✓ Approve as Leave</button>
+            <button style="padding:4px 10px;font-size:12px;color:#dc2626;border-color:#fca5a5" onclick="declineLeaveRequest('${e(lr.id)}')">Decline</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>` : ''}
+
+    <div style="padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg)">
+      <div class="m" style="font-weight:700;margin-bottom:6px">Record Pre-Intimated Leave Directly (WhatsApp / Call / Message):</div>
+      <div class="row" style="gap:6px;margin-bottom:6px">
+        <button type="button" onclick="setLeaveDatePreset('adm_lv','today')" style="font-size:11px;padding:2px 8px">Today</button>
+        <button type="button" onclick="setLeaveDatePreset('adm_lv','week')" style="font-size:11px;padding:2px 8px">This Week (Mon–Fri)</button>
+      </div>
+      <div class="f">
+        <label>Participant Singer
+          <input id="adm_lv_singer" list="dl_adm_lv_singers" placeholder="Select or type singer name…" style="text-transform:uppercase">
+          <datalist id="dl_adm_lv_singers">${allRawSingers.map(n => `<option value="${e(n)}">`).join('')}</datalist>
+        </label>
+        <label>From Date<input type="date" id="adm_lv_from" value="${tdy()}"></label>
+        <label>To Date<input type="date" id="adm_lv_to" value="${tdy()}"></label>
+      </div>
+      <input id="adm_lv_reason" placeholder="Pre-intimated note (e.g. Messaged admin on WhatsApp / Travelling)" maxlength="300" style="width:100%;margin-top:8px">
+      <label class="m" style="display:flex;align-items:center;gap:6px;margin:8px 0;font-size:12px">
+        <input type="checkbox" id="adm_lv_exempt" checked>
+        <span>Exempt week from star deduction rule (No star deduction applied)</span>
+      </label>
+      <button class="pri" onclick="adminRecordLeave()">+ Record Approved Leave</button>
+    </div>
+
+    ${approvedLeavesList.length ? `<div style="margin-top:10px">
+      <div class="m" style="font-weight:700;margin-bottom:6px">Approved Leaves Ledger (${approvedLeavesList.length}):</div>
+      <div class="tbl"><table>
+        <tr><th>Singer</th><th>Date(s)</th><th>Reason</th><th>Rule</th><th class="n">Action</th></tr>
+        ${shownLeaves.map(lv => {
+          const dtTxt = lv.from === (lv.to || lv.from) ? fd(lv.from) : `${fd(lv.from)} – ${fd(lv.to)}`;
+          return `<tr>
+            <td><b>${e(lv.singer)}</b></td>
+            <td>${e(dtTxt)}</td>
+            <td style="white-space:normal;min-width:140px">${e(lv.reason || '-')}</td>
+            <td>${lv.exemptWeek !== false ? '<span class="badge-leave">No Star Deduction</span>' : '<span class="badge-ok">Day(s) Counted</span>'}</td>
+            <td class="n"><button onclick="removeApprovedLeave('${e(lv.id)}')" style="padding:2px 8px;font-size:11px;color:#dc2626;border-color:#fca5a5">Remove</button></td>
+          </tr>`;
+        }).join('')}
+      </table></div>
+    </div>` : '<p class="m" style="margin:8px 0 0">No approved participant leaves recorded yet.</p>'}
+  </div>`;
+
   return `${EDU?vEdU():''}${effSuper()?`<div class="c"><b>Publish Data / Restore Master Backup</b><p class="m">${PUB?'Last updated: '+e(PUB.ts||''):'Nothing published yet.'} (${SONGS.length} songs). Upload any timestamped <code>SFH_Master_Backup_*.json</code> file here to restore all data even after a full flush.</p>
 <label class="up">Choose Master Backup or Host JSON File<input type="file" accept=".json,application/json" hidden onchange="pubUp(this)"></label></div>`:''}
 ${mergeCard}
@@ -5522,7 +6071,8 @@ ${songIdMgrCard}
 ${effSuper()?`<div class="c"><b>Zoom link</b><input id="zl" style="width:100%" value="${e(CONF.zoom||'')}"><p style="margin-top:10px"><button onclick="saveZ()">Save link</button></p></div>`:''}
 <div class="c"><b>Festival greetings</b><select id="gf" onchange="fillFest(this.value)"><option value="">Choose a festival…</option>${FEST.map((f,i)=>`<option value="${i}">${e(f.t)}</option>`).join('')}</select><input id="gt" placeholder="Title" style="width:100%;margin-top:8px"><input id="gh" placeholder="Hindi / Marathi line (optional)" style="width:100%;margin-top:8px"><textarea id="gx" rows="3" placeholder="Message" style="width:100%;margin-top:8px"></textarea><div class="f"><label>Show from<input type="date" id="gfrom" value="${tdy()}"></label><label>Show until<input type="date" id="gto" value="${tdy()}"></label></div><p style="margin-top:10px"><button class="pri" onclick="addGreet()">Add greeting</button> <button onclick="prevGreet()">Preview</button></p>${GRT.length?GRT.slice().sort((a,b)=>a.from<b.from?1:-1).map(g=>`<p style="margin:6px 0"><b>${e(g.title)}</b> <span class="m">${fd(g.from)} – ${fd(g.to)}</span> <button onclick="delGreet('${e(g.id)}')">Delete</button></p>`).join(''):'<p class="m">No greetings added yet. The Diwali greeting for 5 to 12 Nov 2026 is built in.</p>'}</div>
 <div class="c"><b>Songs declared by participants</b><div class="f"><input type="date" value="${PD||tdy()}" onchange="setPD(this.value)"></div>${PL.length?PL.map((p,i)=>`<p style="margin:6px 0"><b>${i+1}. ${e(p.singer)}</b> <span class="m">${fdt(p.ts)}</span><br>${(p.songs||[]).map(x=>e(x)).join(' / ')}</p>`).join(''):'<p class="m">Nothing declared for this date.</p>'}<button onclick="copyPlans()">Copy list</button></div>
-<div class="c"><b>Messages from participants (${AIN.length})</b>${AIN.slice(0,30).map(m=>{const isAutoLog=String(m.text||'').startsWith('[AUTO BACKUP]');const senderLbl=m.name||m.singer||(isAutoLog?'SFH Auto Backup':'Participant');return `<div style="margin:8px 0;border-top:1px solid var(--bd);padding-top:8px"><b>${e(senderLbl)}</b> <span class="m">${fdt(m.ts)}</span>${m.ts>seenAdm?' <span class="zm" style="padding:1px 6px;font-size:11px;border-radius:6px">NEW</span>':''}<div style="white-space:pre-wrap">${e(m.text)}</div><p style="margin-top:6px">${isAutoLog?'':`<button onclick="replyTo('${e(m.uid)}')">Reply</button> `}<button onclick="delIn('${e(m.id)}')">Delete</button></p></div>`;}).join('')||'<p class="m">No messages yet.</p>'}</div>
+${leaveAdminCard}
+<div class="c"><b>Messages from participants (${AIN.length})</b>${AIN.slice(0,30).map(m=>{const isAutoLog=String(m.text||'').startsWith('[AUTO BACKUP]');const isLeaveMsg=m.type==='leave_request';const senderLbl=m.name||m.singer||(isAutoLog?'SFH Auto Backup':'Participant');const safeSender=e(canonSinger(m.singer||m.name||'')).replace(/'/g,"\\'");const safeTxt=e(String(m.text||'').replace(/\s+/g,' ').slice(0,100)).replace(/'/g,"\\'");return `<div style="margin:8px 0;border-top:1px solid var(--bd);padding-top:8px"><b>${e(senderLbl)}</b> ${isLeaveMsg?'<span class="badge-leave">LEAVE</span> ':''}<span class="m">${fdt(m.ts)}</span>${m.ts>seenAdm?' <span class="zm" style="padding:1px 6px;font-size:11px;border-radius:6px">NEW</span>':''}<div style="white-space:pre-wrap">${e(m.text)}</div><p style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${isAutoLog?'':`<button onclick="replyTo('${e(m.uid)}')">Reply</button>`}${(!isAutoLog&&!isLeaveMsg&&safeSender)?`<button onclick="prefillAdminLeaveFromMsg('${safeSender}','${safeTxt}')">Mark Leave</button>`:''}<button onclick="delIn('${e(m.id)}')">Delete</button></p></div>`;}).join('')||'<p class="m">No messages yet.</p>'}</div>
 <div class="c"><b>Send a message</b><input id="mt" placeholder="Title" style="width:100%;margin-top:8px"><textarea id="mb" rows="4" placeholder="Message" style="width:100%;margin-top:8px"></textarea><div class="f"><select id="mto"><option value="all">All approved participants</option>${ok.map(u=>`<option value="${e(u.id)}">${e(u.singer||u.name)}</option>`).join('')}</select></div><button class="pri" onclick="sendMsg()">Send</button><p class="m">${AM.length} sent so far.</p></div>
 ${AM.length?`<div class="c"><b>Sent messages</b>${AM.slice(0,20).map(m=>`<p style="margin:8px 0"><b>${e(m.title)}</b> <span class="m">→ ${e(m.toName||m.to)} · ${fdt(m.ts)}</span> <button onclick="delMsg('${e(m.id)}')">Delete</button></p>`).join('')}</div>`:''}
 <div class="c"><b>Waiting for approval (${pend.length})</b>${pend.length ? '' : '<p class="m" style="margin:4px 0 0">No pending requests.</p>'}</div>
@@ -6199,6 +6749,7 @@ window.downloadSongIdBackup = () => {
     songMeta: (PUB && PUB.songMeta) || {},
     sessionMeta: (PUB && PUB.sessionMeta) || {},
     holidays: HOLIDAYS || [],
+    participantLeaves: LEAVES || [],
     schedule: (CONF && CONF.schedule) || null,
     starScoring: (CONF && CONF.starScoring) || null,
     sotmResult: SOTM_RESULT || null
@@ -6815,7 +7366,7 @@ window.syncJudgeFinalistsFromStars = async () => {
   const existing = (SOTM_PANEL_CACHE && Array.isArray(SOTM_PANEL_CACHE.finalists)) ? SOTM_PANEL_CACHE.finalists : [];
   const nextFinalists = [...new Set(fourStar)].map(nm => {
     const prev = existing.find(f => canonSinger(f.name) === nm);
-    return prev || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audience: 0 };
+    return prev || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
   });
   const nextPanel = {
     monthLabel: (SOTM_PANEL_CACHE && SOTM_PANEL_CACHE.monthLabel) || fm(nowM()).toUpperCase(),
@@ -6991,11 +7542,18 @@ window.submitJudgeScores = async () => {
     scoresMap[nm] = { sur, taal, sel, perf, judge: judgeName, ts: Date.now() };
     const existing = panelFinalists.find(f => canonSinger(f.name) === nm);
     nextFinalists.push({
+      ...(existing || {}),
       name: nm,
       sur,
       taal,
       sel,
       perf,
+      audR1: existing ? (Number(existing.audR1) || 0) : 0,
+      audR2: existing ? (Number(existing.audR2) || 0) : 0,
+      audR3: existing ? (Number(existing.audR3) || 0) : 0,
+      audR4: existing ? (Number(existing.audR4) || 0) : 0,
+      audR5: existing ? (Number(existing.audR5) || 0) : 0,
+      audR6: existing ? (Number(existing.audR6) || 0) : 0,
       audience: existing ? (Number(existing.audience) || 0) : 0
     });
   });
@@ -7188,10 +7746,11 @@ window.pubUp=el=>{const f=el.files[0];if(!f)return;const r=new FileReader();r.on
       await setDoc(doc(fs,'pub','data'),{singers:x.singers||[],sotd:x.sotd||[],som:x.som||{},somd:x.somd||{},stars:x.stars||{},songMeta:x.songMeta||(PUB&&PUB.songMeta)||{},sessionMeta:x.sessionMeta||(PUB&&PUB.sessionMeta)||{},ts:x.ts||''});
       await setDoc(doc(fs,'pub','idx'),{months:nw,total:tot,ts:x.ts||''});
       if(isFullBackup && x.sotmResult){try{await setDoc(doc(fs,'pub','sotm'),x.sotmResult)}catch(y){}}
-      if(isFullBackup && (x.holidays || x.schedule || x.starScoring)){
+      if(isFullBackup && (x.holidays || x.participantLeaves || x.schedule || x.starScoring)){
         try{
           const cfgPatch = { ...CONF };
           if(Array.isArray(x.holidays)) cfgPatch.holidays = x.holidays;
+          if(Array.isArray(x.participantLeaves)) cfgPatch.participantLeaves = x.participantLeaves;
           if(x.schedule) cfgPatch.schedule = x.schedule;
           if(x.starScoring) cfgPatch.starScoring = x.starScoring;
           await setDoc(doc(fs,'config','app'), cfgPatch);

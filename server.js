@@ -1,6 +1,8 @@
 import express from 'express';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import nodemailer from 'nodemailer';
 
@@ -451,6 +453,310 @@ app.get('/', (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-app.listen(PORT, HOST, () => {
+const server = http.createServer(app);
+
+// ============================================================================
+// REAL-TIME STAGE WEBSOCKET + WEBRTC SIGNALING (/ws/stage)
+// Completely isolated in-memory room — zero writes to Firestore or live SFH.
+// ============================================================================
+const stageWss = new WebSocketServer({ server, path: '/ws/stage' });
+
+const stageRoom = {
+  peers: new Map(), // peerId -> { peerId, uid, name, role, camOn, selfMuted, hostMuted, speaking, audioLevel, joinedAt, ws }
+  mainVideoPeerId: null,
+  allAudienceMicsOpen: true,
+  autoSwitchSpeaker: false,
+  lastAutoSwitchAt: 0,
+  lastPulse: null,
+};
+
+function makePeerId() {
+  return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+}
+
+function getSerializedStageState() {
+  const peers = [];
+  for (const p of stageRoom.peers.values()) {
+    peers.push({
+      peerId: p.peerId,
+      uid: p.uid,
+      name: p.name,
+      role: p.role,
+      camOn: Boolean(p.camOn),
+      selfMuted: Boolean(p.selfMuted),
+      hostMuted: Boolean(p.hostMuted),
+      speaking: Boolean(p.speaking),
+      audioLevel: Number(p.audioLevel) || 0,
+      joinedAt: p.joinedAt,
+    });
+  }
+  peers.sort((a, b) => {
+    if (a.role === 'host' && b.role !== 'host') return -1;
+    if (b.role === 'host' && a.role !== 'host') return 1;
+    return a.joinedAt - b.joinedAt;
+  });
+
+  if (stageRoom.mainVideoPeerId && !stageRoom.peers.has(stageRoom.mainVideoPeerId)) {
+    stageRoom.mainVideoPeerId = null;
+  }
+  if (!stageRoom.mainVideoPeerId && peers.length) {
+    const preferred = peers.find((p) => p.camOn && p.role === 'host') || peers.find((p) => p.camOn) || peers[0];
+    stageRoom.mainVideoPeerId = preferred ? preferred.peerId : null;
+  }
+
+  const activePulse =
+    stageRoom.lastPulse && Date.now() - stageRoom.lastPulse.ts < 4500 ? stageRoom.lastPulse : null;
+
+  return {
+    peers,
+    mainVideoPeerId: stageRoom.mainVideoPeerId,
+    allAudienceMicsOpen: stageRoom.allAudienceMicsOpen,
+    autoSwitchSpeaker: stageRoom.autoSwitchSpeaker,
+    lastPulse: activePulse,
+    ts: Date.now(),
+  };
+}
+
+function sendWs(ws, obj) {
+  if (ws && ws.readyState === 1) {
+    try {
+      ws.send(JSON.stringify(obj));
+    } catch (_e) {}
+  }
+}
+
+function broadcastStage(obj, excludePeerId = null) {
+  const raw = JSON.stringify(obj);
+  for (const [pid, peer] of stageRoom.peers.entries()) {
+    if (excludePeerId && pid === excludePeerId) continue;
+    if (peer.ws && peer.ws.readyState === 1) {
+      try {
+        peer.ws.send(raw);
+      } catch (_e) {}
+    }
+  }
+}
+
+function broadcastStageState() {
+  broadcastStage({ type: 'stage:state', state: getSerializedStageState() });
+}
+
+stageWss.on('connection', (ws) => {
+  ws.isAlive = true;
+  ws.on('pong', () => {
+    ws.isAlive = true;
+  });
+
+  let myPeerId = null;
+
+  ws.on('message', (rawBuf) => {
+    let msg;
+    try {
+      msg = JSON.parse(String(rawBuf || ''));
+    } catch (_e) {
+      return;
+    }
+    if (!msg || typeof msg.type !== 'string') return;
+
+    if (msg.type === 'ping') {
+      sendWs(ws, { type: 'pong', ts: Date.now() });
+      return;
+    }
+
+    if (msg.type === 'stage:join') {
+      const uid = String(msg.uid || '').trim().slice(0, 128);
+      const name = String(msg.name || '').trim().toUpperCase().slice(0, 80);
+      const role = msg.role === 'host' ? 'host' : 'participant';
+      if (!name) return;
+
+      // Deduplicate any previous socket for the same user (refresh / reconnect)
+      for (const [oldPid, oldPeer] of stageRoom.peers.entries()) {
+        if ((uid && oldPeer.uid === uid) || oldPeer.name === name) {
+          stageRoom.peers.delete(oldPid);
+          if (stageRoom.mainVideoPeerId === oldPid) {
+            stageRoom.mainVideoPeerId = null;
+          }
+          try {
+            oldPeer.ws.close(1000, 'Replaced by new session');
+          } catch (_ce) {}
+          broadcastStage({ type: 'stage:peer_left', peerId: oldPid });
+        }
+      }
+
+      myPeerId = makePeerId();
+      const peerObj = {
+        peerId: myPeerId,
+        uid: uid || myPeerId,
+        name,
+        role,
+        camOn: msg.camOn !== false,
+        selfMuted: Boolean(msg.selfMuted),
+        hostMuted: false,
+        speaking: false,
+        audioLevel: 0,
+        joinedAt: Date.now(),
+        ws,
+      };
+      stageRoom.peers.set(myPeerId, peerObj);
+
+      if (!stageRoom.mainVideoPeerId) {
+        stageRoom.mainVideoPeerId = myPeerId;
+      }
+
+      sendWs(ws, {
+        type: 'stage:welcome',
+        peerId: myPeerId,
+        state: getSerializedStageState(),
+      });
+      broadcastStageState();
+      return;
+    }
+
+    if (!myPeerId || !stageRoom.peers.has(myPeerId)) return;
+    const me = stageRoom.peers.get(myPeerId);
+
+    if (msg.type === 'stage:media') {
+      if (typeof msg.camOn === 'boolean') me.camOn = msg.camOn;
+      if (typeof msg.selfMuted === 'boolean') me.selfMuted = msg.selfMuted;
+      if (me.selfMuted) {
+        me.speaking = false;
+        me.audioLevel = 0;
+      }
+      broadcastStageState();
+      return;
+    }
+
+    if (msg.type === 'stage:speaking') {
+      const nextSpeaking = Boolean(msg.speaking) && !me.selfMuted && !(me.role !== 'host' && (me.hostMuted || (!stageRoom.allAudienceMicsOpen && stageRoom.mainVideoPeerId !== me.peerId)));
+      const nextLevel = nextSpeaking ? Math.max(0, Math.min(100, Number(msg.level) || 0)) : 0;
+      const changed = me.speaking !== nextSpeaking || Math.abs((me.audioLevel || 0) - nextLevel) >= 8;
+      me.speaking = nextSpeaking;
+      me.audioLevel = nextLevel;
+
+      let switched = false;
+      if (
+        nextSpeaking &&
+        stageRoom.autoSwitchSpeaker &&
+        me.camOn &&
+        stageRoom.mainVideoPeerId !== me.peerId &&
+        Date.now() - stageRoom.lastAutoSwitchAt > 2000
+      ) {
+        stageRoom.mainVideoPeerId = me.peerId;
+        stageRoom.lastAutoSwitchAt = Date.now();
+        switched = true;
+      }
+
+      if (changed || switched) {
+        broadcastStageState();
+      }
+      return;
+    }
+
+    if (msg.type === 'stage:switch_video') {
+      if (me.role !== 'host') return;
+      const targetPeerId = String(msg.targetPeerId || '').trim();
+      if (targetPeerId && stageRoom.peers.has(targetPeerId)) {
+        stageRoom.mainVideoPeerId = targetPeerId;
+        stageRoom.lastAutoSwitchAt = Date.now();
+        broadcastStageState();
+      }
+      return;
+    }
+
+    if (msg.type === 'stage:set_auto_switch') {
+      if (me.role !== 'host') return;
+      stageRoom.autoSwitchSpeaker = Boolean(msg.enabled);
+      broadcastStageState();
+      return;
+    }
+
+    if (msg.type === 'stage:toggle_all_mics') {
+      if (me.role !== 'host') return;
+      stageRoom.allAudienceMicsOpen = Boolean(msg.open);
+      if (!stageRoom.allAudienceMicsOpen) {
+        for (const p of stageRoom.peers.values()) {
+          if (p.role !== 'host' && p.peerId !== stageRoom.mainVideoPeerId) {
+            p.speaking = false;
+            p.audioLevel = 0;
+          }
+        }
+      }
+      broadcastStageState();
+      return;
+    }
+
+    if (msg.type === 'stage:host_mute_peer') {
+      if (me.role !== 'host') return;
+      const target = stageRoom.peers.get(String(msg.targetPeerId || ''));
+      if (target && target.role !== 'host') {
+        target.hostMuted = Boolean(msg.muted);
+        if (target.hostMuted) {
+          target.speaking = false;
+          target.audioLevel = 0;
+        }
+        broadcastStageState();
+      }
+      return;
+    }
+
+    if (msg.type === 'stage:clap') {
+      const lbl = String(msg.label || 'Clap').trim().slice(0, 40) || 'Clap';
+      stageRoom.lastPulse = {
+        text: `${me.name}: ${lbl}`,
+        by: me.name,
+        label: lbl,
+        ts: Date.now(),
+      };
+      broadcastStage({ type: 'stage:clap', pulse: stageRoom.lastPulse });
+      broadcastStageState();
+      return;
+    }
+
+    if (msg.type === 'rtc:signal') {
+      const toPeerId = String(msg.to || '').trim();
+      const target = stageRoom.peers.get(toPeerId);
+      if (target && target.ws) {
+        sendWs(target.ws, {
+          type: 'rtc:signal',
+          from: myPeerId,
+          data: msg.data,
+        });
+      }
+    }
+  });
+
+  const cleanupPeer = () => {
+    if (!myPeerId) return;
+    if (stageRoom.peers.has(myPeerId)) {
+      stageRoom.peers.delete(myPeerId);
+      if (stageRoom.mainVideoPeerId === myPeerId) {
+        stageRoom.mainVideoPeerId = null;
+      }
+      broadcastStage({ type: 'stage:peer_left', peerId: myPeerId });
+      broadcastStageState();
+    }
+    myPeerId = null;
+  };
+
+  ws.on('close', cleanupPeer);
+  ws.on('error', cleanupPeer);
+});
+
+setInterval(() => {
+  stageWss.clients.forEach((ws) => {
+    if (ws.isAlive === false) {
+      try {
+        ws.terminate();
+      } catch (_e) {}
+      return;
+    }
+    ws.isAlive = false;
+    try {
+      ws.ping();
+    } catch (_e) {}
+  });
+}, 25000);
+
+server.listen(PORT, HOST, () => {
   console.log(`Sing From Home server running at http://${HOST}:${PORT}`);
 });

@@ -228,7 +228,7 @@ input:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(15,52,
 .sfx-cfg-top{display:flex;gap:6px;align-items:center}
 .sfx-cfg-top input{flex:1;padding:5px 7px;font-size:12.5px;font-weight:700;background:var(--card)}
 .sfx-cfg-meta{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:11.5px}
-.sotm-rnd-wrap{display:inline-flex;gap:3px;align-items:center;justify-content:center}
+.sotm-rnd-wrap{display:inline-grid;grid-template-columns:repeat(3,auto);gap:3px;align-items:center;justify-content:center}
 .sotm-rnd-btn{padding:2px 7px;font-size:11px;font-weight:700;min-width:28px}
 .sotm-rnd-btn.active{background:linear-gradient(135deg,#7c3aed,#6d28d9);color:#fff;border-color:transparent}
 </style></head><body>
@@ -539,6 +539,13 @@ let backupDirHandle = null;
 let SOTD_30S_VOTE = { active: false, singer: '', song: '', remaining: 60, votes: [], ballotLog: [] };
 let sotdTimerInterval = null;
 
+const DAILY_ROUNDS = [1, 2, 3, 4, 5, 6];
+const SOTM_ROUNDS = [1, 2, 3, 4, 5, 6];
+function normSotmRound(r) {
+  const n = parseInt(r, 10);
+  return (n >= 1 && n <= 6) ? n : 1;
+}
+
 // Always-On SOTM Judge Panel & 30s Blind Voting State
 let SOTM_PANEL = {
   monthLabel: new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }).toUpperCase(),
@@ -561,7 +568,7 @@ function syncSOTMFinalistsFromFourStars(forceSync = false) {
   if (forceSync || !SOTM_PANEL.finalists || !SOTM_PANEL.finalists.length) {
     SOTM_PANEL.finalists = fourStarNames.map(nm => {
       const existing = (SOTM_PANEL.finalists || []).find(x => x.name === nm);
-      return existing || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audience: 0 };
+      return existing || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
     });
   }
 }
@@ -648,6 +655,20 @@ function resolveCanonicalSingerName(rawName) {
 }
 
 const isOnlineSessionTime = (now = new Date()) => isWithinLiveSchedule(now) || isWithinAdminLiveWindow(now);
+
+function getLeavesForDate(dateStr) {
+  const target = String(dateStr || '').trim();
+  if (!target) return [];
+  const raw = (CONF_CACHE && Array.isArray(CONF_CACHE.participantLeaves)) ? CONF_CACHE.participantLeaves : [];
+  return raw
+    .filter(x => x && x.singer && x.from)
+    .map(x => {
+      const from = String(x.from || '').trim();
+      const to = String(x.to || x.from || '').trim() || from;
+      return { ...x, singer: canonSinger(x.singer), from: from <= to ? from : to, to: from <= to ? to : from };
+    })
+    .filter(lv => lv.singer && target >= lv.from && target <= lv.to);
+}
 
 const FAMILY_IGNORE_TOKENS = new Set(['JI','MR','MRS','MS','DR','SHRI','SMT','KUMARI','DEVI','KUMAR','SINGH','LAL','RAM','BHAI','BEN','BAI','SON','DAUGHTER','SINGER','GUEST','HOST']);
 function extractFamilyTokens(rawName) {
@@ -1144,22 +1165,21 @@ function tallyLivePlanBallots(planDocs) {
   }
   if (SOTM_PANEL && Array.isArray(SOTM_PANEL.finalists)) {
     const voterSet = new Set();
-    const roundVoterSets = { 1: new Set(), 2: new Set(), 3: new Set() };
+    const roundVoterSets = { 1: new Set(), 2: new Set(), 3: new Set(), 4: new Set(), 5: new Set(), 6: new Set() };
     const roundsBySinger = {};
     const judgeAccum = {};
     planDocs.forEach(d => {
       if (d.sotmBallots && typeof d.sotmBallots === 'object') {
         Object.entries(d.sotmBallots).forEach(([rawKey, b]) => {
           if (b && typeof b.score === 'number') {
-            const mKey = String(rawKey || '').match(/^(.*)__R([123])$/);
+            const mKey = String(rawKey || '').match(/^(.*)__R([1-6])$/);
             const target = canonSinger(b.target || (mKey ? mKey[1] : rawKey));
-            const rnd = Number(b.round) || (mKey ? Number(mKey[2]) : 1);
-            const rKey = (rnd === 2 || rnd === 3) ? rnd : 1;
+            const rKey = normSotmRound(Number(b.round) || (mKey ? Number(mKey[2]) : 1));
             const voterId = b.uid || b.voter || d.uid;
             if (!target) return;
             voterSet.add(voterId);
             roundVoterSets[rKey].add(voterId);
-            if (!roundsBySinger[target]) roundsBySinger[target] = { 1: 0, 2: 0, 3: 0 };
+            if (!roundsBySinger[target]) roundsBySinger[target] = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
             roundsBySinger[target][rKey] = parseFloat((roundsBySinger[target][rKey] + b.score).toFixed(1));
           }
         });
@@ -1180,18 +1200,17 @@ function tallyLivePlanBallots(planDocs) {
     let sotmChanged = false;
     if (voterSet.size > 0) {
       SOTM_PANEL.votersCount = voterSet.size;
-      SOTM_PANEL.roundVoters = {
-        1: roundVoterSets[1].size,
-        2: roundVoterSets[2].size,
-        3: roundVoterSets[3].size
-      };
+      SOTM_PANEL.roundVoters = {};
+      SOTM_ROUNDS.forEach(r => { SOTM_PANEL.roundVoters[r] = roundVoterSets[r].size; });
       SOTM_PANEL.finalists.forEach(f => {
         const rb = roundsBySinger[canonSinger(f.name)];
         if (rb) {
-          f.audR1 = rb[1];
-          f.audR2 = rb[2];
-          f.audR3 = rb[3];
-          f.audience = parseFloat((rb[1] + rb[2] + rb[3]).toFixed(1));
+          let totAud = 0;
+          SOTM_ROUNDS.forEach(r => {
+            f['audR' + r] = rb[r];
+            totAud += rb[r];
+          });
+          f.audience = parseFloat(totAud.toFixed(1));
         }
       });
       sotmChanged = true;
@@ -1664,9 +1683,7 @@ window.addSinger = () => {
     manualAdded: true
   });
 
-  getOrCreatePerf(name, 1);
-  getOrCreatePerf(name, 2);
-  getOrCreatePerf(name, 3);
+  DAILY_ROUNDS.forEach(r => getOrCreatePerf(name, r));
   enforceReservedFirstPosition();
 
   inp.value = '';
@@ -2417,7 +2434,8 @@ window.toggleStar = async (singerName, round, starIdx) => {
 };
 
 window.setRound = (r) => {
-  currentRound = r;
+  const n = parseInt(r, 10);
+  currentRound = (n >= 1 && n <= 6) ? n : 1;
   saveLocal();
   draw();
 };
@@ -3002,7 +3020,7 @@ async function saveSOTMPanelState() {
 }
 
 window.triggerSOTM30sVote = async (singerName, round = 1) => {
-  const rnd = Number(round) === 2 ? 2 : (Number(round) === 3 ? 3 : 1);
+  const rnd = normSotmRound(round);
   if (sotmBlindInterval) clearInterval(sotmBlindInterval);
   SOTM_PANEL.activeBlindVote = { singer: singerName, round: rnd, remaining: 30, endsAt: Date.now() + 30000 };
   drawSOTMPanel();
@@ -3060,7 +3078,7 @@ window.saveSetupFinalists = async () => {
   if (names.length) {
     SOTM_PANEL.finalists = names.map(nm => {
       const existing = SOTM_PANEL.finalists.find(x => x.name === nm);
-      return existing || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audience: 0 };
+      return existing || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
     });
   }
   await saveSOTMPanelState();
@@ -3101,9 +3119,7 @@ window.openManualJudgeScoreModal = () => {
       <label>SELECTIONS (out of 10)<input id="mj_sel" type="number" step="0.5" min="0" max="10" value="0"></label>
       <label>PERFORMANCE (out of 10)<input id="mj_perf" type="number" step="0.5" min="0" max="10" value="0"></label>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
-        <label>Audience R1<input id="mj_aud_r1" type="number" step="0.5" min="0" value="0"></label>
-        <label>Audience R2<input id="mj_aud_r2" type="number" step="0.5" min="0" value="0"></label>
-        <label>Audience R3<input id="mj_aud_r3" type="number" step="0.5" min="0" value="0"></label>
+        ${SOTM_ROUNDS.map(r => `<label>Audience R${r}<input id="mj_aud_r${r}" type="number" step="0.5" min="0" value="0"></label>`).join('')}
       </div>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
@@ -3121,8 +3137,9 @@ window.openManualJudgeScoreModal = () => {
       $('#mj_perf').value = f.perf || 0;
       const r1 = f.audR1 != null ? f.audR1 : (f.audience || 0);
       $('#mj_aud_r1').value = r1;
-      $('#mj_aud_r2').value = f.audR2 || 0;
-      $('#mj_aud_r3').value = f.audR3 || 0;
+      [2, 3, 4, 5, 6].forEach(r => {
+        $('#mj_aud_r' + r).value = f['audR' + r] || 0;
+      });
     }
   };
   sel.onchange = fillCur;
@@ -3138,10 +3155,13 @@ window.applyManualJudgeScore = async () => {
     f.taal = parseFloat($('#mj_taal').value || '0') || 0;
     f.sel = parseFloat($('#mj_sel').value || '0') || 0;
     f.perf = parseFloat($('#mj_perf').value || '0') || 0;
-    f.audR1 = parseFloat($('#mj_aud_r1').value || '0') || 0;
-    f.audR2 = parseFloat($('#mj_aud_r2').value || '0') || 0;
-    f.audR3 = parseFloat($('#mj_aud_r3').value || '0') || 0;
-    f.audience = parseFloat((f.audR1 + f.audR2 + f.audR3).toFixed(1));
+    let audSum = 0;
+    SOTM_ROUNDS.forEach(r => {
+      const val = parseFloat($('#mj_aud_r' + r).value || '0') || 0;
+      f['audR' + r] = val;
+      audSum += val;
+    });
+    f.audience = parseFloat(audSum.toFixed(1));
   }
   await saveSOTMPanelState();
   closeModal();
@@ -3149,9 +3169,13 @@ window.applyManualJudgeScore = async () => {
 };
 
 window.resetSOTMPanelToZero = () => {
-  showConfirm("Reset all SOTM Judge & Audience scores (Round 1, 2, 3) in this panel to zero?", async () => {
-    SOTM_PANEL.finalists.forEach(f => { f.sur = 0; f.taal = 0; f.sel = 0; f.perf = 0; f.audR1 = 0; f.audR2 = 0; f.audR3 = 0; f.audience = 0; });
-    SOTM_PANEL.roundVoters = { 1: 0, 2: 0, 3: 0 };
+  showConfirm("Reset all SOTM Judge & Audience scores (Rounds 1 to 6) in this panel to zero?", async () => {
+    SOTM_PANEL.finalists.forEach(f => {
+      f.sur = 0; f.taal = 0; f.sel = 0; f.perf = 0;
+      SOTM_ROUNDS.forEach(r => { f['audR' + r] = 0; });
+      f.audience = 0;
+    });
+    SOTM_PANEL.roundVoters = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
     await saveSOTMPanelState();
     drawSOTMPanel();
   }, "Reset SOTM Scores");
@@ -3159,14 +3183,13 @@ window.resetSOTMPanelToZero = () => {
 
 window.inspectAudienceBallots = () => {
   const standings = getSOTMComputedStandings();
-  const rv = SOTM_PANEL.roundVoters || { 1: 0, 2: 0, 3: 0 };
+  const rv = SOTM_PANEL.roundVoters || {};
   const lines = standings.map((s, i) => {
-    const r1 = parseFloat(s.audR1 || 0);
-    const r2 = parseFloat(s.audR2 || 0);
-    const r3 = parseFloat(s.audR3 || 0);
-    return `${i+1}. ${s.name}: R1=${r1} | R2=${r2} | R3=${r3} → Total = ${s.audience} pts`;
+    const rParts = SOTM_ROUNDS.map(r => `R${r}=${parseFloat(s['audR' + r] || 0)}`).join(' | ');
+    return `${i+1}. ${s.name}: ${rParts} → Total = ${s.audience} pts`;
   }).join('\n');
-  showNotice(`Unique Audience Voters: ${SOTM_PANEL.votersCount} (R1: ${rv[1] || 0}, R2: ${rv[2] || 0}, R3: ${rv[3] || 0})\n\n${lines}`, "SOTM Round-Wise Audience Ballots");
+  const rvSummary = SOTM_ROUNDS.map(r => `R${r}: ${rv[r] || 0}`).join(', ');
+  showNotice(`Unique Audience Voters: ${SOTM_PANEL.votersCount} (${rvSummary})\n\n${lines}`, "SOTM Round-Wise Audience Ballots");
 };
 
 window.declareAndPublishSOTM = () => {
@@ -3177,21 +3200,23 @@ window.declareAndPublishSOTM = () => {
 
   showConfirm(`Declare & Publish ${winner} as Official Singer of the Month (${SOTM_PANEL.monthLabel})?\n\n• Publishes full 4-column scorecard to Superadmin Home\n• Shows only Winner, Date & Judge (${judgeName}) to participants`, async () => {
     try {
-      const rows = standings.map((s, idx) => ({
-        rank: idx + 1,
-        name: s.name,
-        sur: String(s.sur),
-        taal: String(s.taal),
-        selections: String(s.sel),
-        performance: String(s.perf),
-        judgeTotal: String(s.judgeTotal),
-        audR1: String(s.audR1 || 0),
-        audR2: String(s.audR2 || 0),
-        audR3: String(s.audR3 || 0),
-        votes: String(parseFloat((s.audience / Math.max(1, SOTM_PANEL.votersCount)).toFixed(1))),
-        grandTotal: String(s.grandTotal),
-        remarks: idx === 0 ? 'Winner - G-Clef Memento Award' : (idx === 1 ? '1st Runner-Up' : (idx === 2 ? '2nd Runner-Up' : 'Finalist'))
-      }));
+      const rows = standings.map((s, idx) => {
+        const audMap = {};
+        SOTM_ROUNDS.forEach(r => { audMap['audR' + r] = String(s['audR' + r] || 0); });
+        return {
+          rank: idx + 1,
+          name: s.name,
+          sur: String(s.sur),
+          taal: String(s.taal),
+          selections: String(s.sel),
+          performance: String(s.perf),
+          judgeTotal: String(s.judgeTotal),
+          ...audMap,
+          votes: String(parseFloat((s.audience / Math.max(1, SOTM_PANEL.votersCount)).toFixed(1))),
+          grandTotal: String(s.grandTotal),
+          remarks: idx === 0 ? 'Winner - G-Clef Memento Award' : (idx === 1 ? '1st Runner-Up' : (idx === 2 ? '2nd Runner-Up' : 'Finalist'))
+        };
+      });
 
       await setDoc(doc(fs, 'pub', 'sotm'), {
         monthLabel: SOTM_PANEL.monthLabel,
@@ -3242,7 +3267,7 @@ window.downloadOfficialSOTMPDF = () => {
   docPdf.setFontSize(9.5);
   docPdf.text(`Appointed Judge: ${asc(judgeName)}   |   Participating Audience Voters: ${SOTM_PANEL.votersCount}   |   Date: ${fd(LIVE.date)}`, 148.5, 40, { align: 'center' });
 
-  const head = [['#', 'FINALIST', 'SUR', 'TAAL', 'SEL', 'PERF', 'JUDGE', 'R1', 'R2', 'R3', 'AUD TOT', 'GRAND TOTAL']];
+  const head = [['#', 'FINALIST', 'SUR', 'TAAL', 'SEL', 'PERF', 'JUDGE', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'AUD TOT', 'GRAND TOTAL']];
   const body = standings.map((s, idx) => [
     String(idx + 1),
     asc(s.name),
@@ -3251,9 +3276,7 @@ window.downloadOfficialSOTMPDF = () => {
     String(s.sel),
     String(s.perf),
     String(s.judgeTotal),
-    String(s.audR1 || 0),
-    String(s.audR2 || 0),
-    String(s.audR3 || 0),
+    ...SOTM_ROUNDS.map(r => String(s['audR' + r] || 0)),
     String(s.audience),
     String(s.grandTotal)
   ]);
@@ -3263,11 +3286,11 @@ window.downloadOfficialSOTMPDF = () => {
     head,
     body,
     theme: 'grid',
-    styles: { font: 'helvetica', fontSize: 9, cellPadding: 2.4, textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.2 },
+    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 2, textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.2 },
     headStyles: { fillColor: [15, 52, 96], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
     columnStyles: {
-      0: { halign: 'center', fontStyle: 'bold', cellWidth: 12 },
-      1: { fontStyle: 'bold', cellWidth: 55 },
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 10 },
+      1: { fontStyle: 'bold', cellWidth: 46 },
       2: { halign: 'center' },
       3: { halign: 'center' },
       4: { halign: 'center' },
@@ -3276,8 +3299,11 @@ window.downloadOfficialSOTMPDF = () => {
       7: { halign: 'center' },
       8: { halign: 'center' },
       9: { halign: 'center' },
-      10: { halign: 'center', textColor: [3, 105, 161], fontStyle: 'bold' },
-      11: { halign: 'center', textColor: [21, 128, 61], fontStyle: 'bold' }
+      10: { halign: 'center' },
+      11: { halign: 'center' },
+      12: { halign: 'center' },
+      13: { halign: 'center', textColor: [3, 105, 161], fontStyle: 'bold' },
+      14: { halign: 'center', textColor: [21, 128, 61], fontStyle: 'bold' }
     },
     didParseCell: (data) => {
       if (data.section === 'body' && data.row.index === 0) {
@@ -3369,12 +3395,10 @@ function renderSOTMPanelHTML() {
             <th class="n" title="Selection (Out of 10)">Choice</th>
             <th class="n" title="Performance (Out of 10)">Perf</th>
             <th class="n" title="Judge Total">Judge</th>
-            <th class="n" title="Round 1 Audience Votes">R1</th>
-            <th class="n" title="Round 2 Audience Votes">R2</th>
-            <th class="n" title="Round 3 Audience Votes">R3</th>
+            ${SOTM_ROUNDS.map(r => `<th class="n" title="Round ${r} Audience Votes">R${r}</th>`).join('')}
             <th class="n" title="Total Audience Votes">Votes</th>
             <th class="n" title="Grand Total">Total</th>
-            <th style="text-align:center" title="Trigger 30s Blind Audience Vote for Round 1, 2, or 3">Vote (30s)</th>
+            <th style="text-align:center" title="Trigger 30s Blind Audience Vote for Rounds 1 to 6">Vote (30s)</th>
           </tr>
           ${standings.map((s, idx) => {
             const safeN = e(s.name).replace(/'/g, "\\'");
@@ -3388,16 +3412,12 @@ function renderSOTMPanelHTML() {
               <td class="n" style="color:#b45309;font-weight:700">${s.sel}</td>
               <td class="n" style="color:#b45309;font-weight:700">${s.perf}</td>
               <td class="n"><b>${s.judgeTotal}</b></td>
-              <td class="n" style="color:#0369a1">${s.audR1 || 0}</td>
-              <td class="n" style="color:#0369a1">${s.audR2 || 0}</td>
-              <td class="n" style="color:#0369a1">${s.audR3 || 0}</td>
+              ${SOTM_ROUNDS.map(r => `<td class="n" style="color:#0369a1">${s['audR' + r] || 0}</td>`).join('')}
               <td class="n" style="color:#0369a1;font-weight:700">${s.audience}</td>
               <td class="n" style="color:#15803d;font-weight:900">${s.grandTotal}</td>
               <td style="text-align:center">
                 <div class="sotm-rnd-wrap">
-                  <button class="sotm-rnd-btn ${isAct(1) ? 'active' : ''}" onclick="triggerSOTM30sVote('${safeN}', 1)" title="Start 30s Blind Vote for Round 1">R1</button>
-                  <button class="sotm-rnd-btn ${isAct(2) ? 'active' : ''}" onclick="triggerSOTM30sVote('${safeN}', 2)" title="Start 30s Blind Vote for Round 2">R2</button>
-                  <button class="sotm-rnd-btn ${isAct(3) ? 'active' : ''}" onclick="triggerSOTM30sVote('${safeN}', 3)" title="Start 30s Blind Vote for Round 3">R3</button>
+                  ${SOTM_ROUNDS.map(r => `<button class="sotm-rnd-btn ${isAct(r) ? 'active' : ''}" onclick="triggerSOTM30sVote('${safeN}', ${r})" title="Start 30s Blind Vote for Round ${r}">R${r}</button>`).join('')}
                 </div>
               </td>
             </tr>`;
@@ -3444,6 +3464,7 @@ async function buildAndSaveMasterBackup(songsSnapshot, pDataSnapshot, sotmSnapsh
     songMeta: mergeAllSongMeta((pDataSnapshot && pDataSnapshot.songMeta) || {}),
     sessionMeta: sMetaMerged,
     holidays: CONF_CACHE.holidays || [],
+    participantLeaves: CONF_CACHE.participantLeaves || [],
     schedule: SCHEDULE,
     starScoring: STAR_SCORING,
     sotmResult: sotmSnapshot || null
@@ -4003,19 +4024,20 @@ window.previewCastSOTDVote = (singerName) => {
 
 window.previewCastSOTMBallot = async (targetSinger, score, round = 1) => {
   if (!SOTM_PANEL || !SOTM_PANEL.activeBlindVote) return;
-  const rnd = Number(round) === 2 ? 2 : (Number(round) === 3 ? 3 : 1);
+  const rnd = normSotmRound(round);
   const key = `${targetSinger}__R${rnd}`;
   const prev = PREVIEW_SOTM_SCORES[key];
   const f = (SOTM_PANEL.finalists || []).find(x => x.name === targetSinger);
   if (f) {
-    const rField = rnd === 1 ? 'audR1' : (rnd === 2 ? 'audR2' : 'audR3');
+    const rField = 'audR' + rnd;
     if (typeof prev === 'number') {
       f[rField] = Math.max(0, parseFloat(((parseFloat(f[rField]) || 0) - prev + score).toFixed(1)));
     } else {
       f[rField] = parseFloat(((parseFloat(f[rField]) || 0) + score).toFixed(1));
       SOTM_PANEL.votersCount = (SOTM_PANEL.votersCount || 0) + 1;
     }
-    f.audience = parseFloat(((parseFloat(f.audR1) || 0) + (parseFloat(f.audR2) || 0) + (parseFloat(f.audR3) || 0)).toFixed(1));
+    const audTotal = SOTM_ROUNDS.reduce((sum, r) => sum + (parseFloat(f['audR' + r]) || 0), 0);
+    f.audience = parseFloat(audTotal.toFixed(1));
   }
   PREVIEW_SOTM_SCORES[key] = score;
   drawSOTMPanel();
@@ -4932,6 +4954,13 @@ function draw(){
       </datalist>
       <button class="pri" onclick="addSinger()">Add</button>
     </div>
+    ${(() => {
+      const todayLeaves = getLeavesForDate(LIVE.date);
+      if (!todayLeaves.length) return '';
+      const seenLv = new Set();
+      const uniq = todayLeaves.filter(lv => { if (seenLv.has(lv.singer)) return false; seenLv.add(lv.singer); return true; });
+      return `<div style="margin-top:8px;padding:6px 10px;border-radius:8px;background:#eff6ff;border:1px solid #bfdbfe;font-size:12px;color:#1e40af"><b>On Approved Leave Today (${uniq.length}):</b> ${uniq.map(lv => `${e(lv.singer)}${lv.reason ? ` <span style="opacity:0.8">(${e(lv.reason)})</span>` : ''}`).join(' · ')}</div>`;
+    })()}
   </div>`;
 
   if (IS_ADMIN || IS_SUPER) {
@@ -4962,9 +4991,7 @@ function draw(){
     <div class="row" style="justify-content:space-between;margin-bottom:6px">
       <b>Singing Order & Performance Sheet</b>
       <div class="row">
-        <button class="${currentRound===1?'on':''}" onclick="setRound(1)" title="Round 1">1</button>
-        <button class="${currentRound===2?'on':''}" onclick="setRound(2)" title="Round 2">2</button>
-        <button class="${currentRound===3?'on':''}" onclick="setRound(3)" title="Round 3">3</button>
+        ${DAILY_ROUNDS.map(r => `<button class="${currentRound===r?'on':''}" onclick="setRound(${r})" title="Round ${r}">${r}</button>`).join('')}
       </div>
     </div>
 

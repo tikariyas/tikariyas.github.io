@@ -1,539 +1,343 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#0f3460">
-<title>Sing From Home — Live Stage Simulator (Superadmin Sandbox)</title>
+<title>Sing From Home — Live Stage</title>
 <style>
-:root{
-  --bg:#f8fafc;--fg:#0f172a;--card:#ffffff;--ac:#0f3460;--ac-light:#e8eef7;
-  --mut:#64748b;--bd:#cbd5e1;--btn-pri-bg:linear-gradient(135deg,#0f3460 0%,#1e4a7a 100%);
-  --shadow:0 4px 18px -2px rgba(15,23,42,0.06),0 2px 6px -1px rgba(15,23,42,0.03);
-}
-*{box-sizing:border-box}
-html,body{margin:0;padding:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-header{
-  display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
-  padding:8px 14px;border-bottom:1px solid var(--bd);background:var(--card);
-  position:sticky;top:0;z-index:40;
-}
-h1{font-size:20px;font-weight:800;line-height:1.2;letter-spacing:-0.3px;margin:0;color:var(--ac)}
-.sub-fnd{font-size:11px;color:#000;font-weight:500;margin-top:2px;line-height:1.25}
-main{max-width:1380px;margin:0 auto;padding:10px}
-.c{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:11px 13px;margin-bottom:10px;box-shadow:var(--shadow)}
-.m{color:var(--mut);font-size:12px}
-.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-input,select{
-  font:inherit;font-size:12.5px;border:1px solid var(--bd);border-radius:7px;
-  padding:5px 8px;background:var(--card);color:var(--fg);
-}
-button{
-  font:inherit;font-size:12px;font-weight:600;border:1px solid var(--bd);
-  background:var(--card);color:var(--fg);border-radius:8px;padding:5px 10px;
-  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;
-  transition:all .15s ease;
-}
-button:hover{border-color:var(--ac)}
-button.pri{background:var(--btn-pri-bg);color:#fff;border-color:transparent}
-button.on{background:#15803d;color:#fff;border-color:#15803d}
-button.warn{background:#b45309;color:#fff;border-color:#b45309}
-button.danger{background:#dc2626;color:#fff;border-color:#dc2626}
-button.soft{background:var(--ac-light);color:var(--ac);border-color:var(--bd)}
-button:disabled{opacity:.5;cursor:not-allowed}
+  :root{
+    --bg:#f4f7fb;--c:#ffffff;--fg:#0f172a;--mut:#5b677a;--bd:#dce3ee;
+    --ac:#0f3460;--ac2:#0284c7;--ac-soft:#e8f2fc;
+    --ok:#15803d;--ok-bg:#dcfce7;--warn:#b45309;--warn-bg:#fef3c7;
+    --err:#b91c1c;--err-bg:#fee2e2;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+  a{color:var(--ac2);text-decoration:none}
+  header{
+    background:var(--c);border-bottom:2px solid var(--ac);padding:9px 14px;
+    display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+    position:sticky;top:0;z-index:40;box-shadow:0 2px 8px rgba(15,52,96,.06);
+  }
+  .brand-row{display:flex;align-items:center;gap:10px;min-width:0}
+  .brand-row img{width:40px;height:40px;border-radius:50%;object-fit:cover;border:1.5px solid var(--ac);flex-shrink:0}
+  header h1{margin:0;font-size:17px;letter-spacing:.3px;color:var(--ac);line-height:1.15}
+  .sub-fnd{font-size:11px;color:var(--mut);font-weight:600}
+  .hdr-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 
-.sandbox-bar{
-  background:var(--ac-light);border:1px solid var(--ac);border-left:4px solid var(--ac);
-  border-radius:10px;padding:8px 12px;margin-bottom:10px;
-  display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
-}
-.mode-tabs{display:flex;gap:5px;flex-wrap:wrap}
-.mode-tabs button.active-mode{background:var(--ac);color:#fff;border-color:var(--ac)}
+  button,select{
+    font:inherit;padding:7px 11px;border-radius:8px;border:1px solid var(--bd);
+    background:var(--c);color:var(--fg);cursor:pointer;font-weight:600;transition:background .15s,border-color .15s,transform .08s;
+  }
+  button:active{transform:scale(.98)}
+  button:disabled{opacity:.48;cursor:not-allowed}
+  button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+  button.pri:hover:not(:disabled){background:#174782}
+  button.sky{background:var(--ac2);color:#fff;border-color:var(--ac2)}
+  button.ok{background:var(--ok);color:#fff;border-color:var(--ok)}
+  button.warn{background:var(--warn);color:#fff;border-color:var(--warn)}
+  button.danger{background:var(--err);color:#fff;border-color:var(--err)}
+  button.soft{background:var(--ac-soft);color:var(--ac);border-color:#bfd8f5}
+  button.active-tab{background:var(--ac);color:#fff;border-color:var(--ac)}
 
-.badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px}
-.badge-ok{background:#dcfce7;color:#15803d}
-.badge-warn{background:#fef3c7;color:#b45309}
-.badge-info{background:var(--ac-light);color:var(--ac)}
-.badge-live{background:#fee2e2;color:#b91c1c}
-.badge-mut{background:#e2e8f0;color:#475569}
+  main{max-width:1180px;margin:0 auto;padding:12px 12px 48px}
+  .m{color:var(--mut);font-size:12px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .c{background:var(--c);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:11px;box-shadow:0 1px 4px rgba(15,23,42,.04)}
+  .c h2,.c h3{margin:0 0 8px;font-size:14.5px;color:var(--ac)}
 
-.workspace-split{display:grid;grid-template-columns:1.38fr 1fr;gap:12px;align-items:start}
-.workspace-single{max-width:1040px;margin:0 auto}
-.workspace-participant{max-width:540px;margin:0 auto}
-@media (max-width:1040px){.workspace-split{grid-template-columns:1fr}}
+  .badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.2px}
+  .badge-ok{background:var(--ok-bg);color:var(--ok);border:1px solid #86efac}
+  .badge-warn{background:var(--warn-bg);color:var(--warn);border:1px solid #fcd34d}
+  .badge-info{background:var(--ac-soft);color:var(--ac);border:1px solid #bfd8f5}
+  .badge-live{background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5}
+  .badge-talk{background:#15803d;color:#fff;border:1px solid #166534;box-shadow:0 0 0 2px rgba(21,128,61,.18)}
 
-/* 100% CLEAR UNOBSTRUCTED CAMERA SCREEN (ZERO OVERLAYS ON VIDEO) */
-.stage-frame-wrap{
-  background:#061224;border-radius:11px;border:2px solid var(--ac);
-  overflow:hidden;display:flex;align-items:center;justify-content:center;
-}
-.stage-screen{
-  position:relative;width:100%;aspect-ratio:16/9;background:#061224;
-  display:flex;align-items:center;justify-content:center;color:#fff;overflow:hidden;
-}
-.stage-screen.portrait-box{
-  aspect-ratio:3/4;max-width:420px;margin:0 auto;
-}
-.stage-screen video{
-  width:100%;height:100%;display:none;background:#061224;
-  object-fit:contain; /* Wide uncropped full sensor by default */
-}
-.stage-screen video.fit-cover{object-fit:cover}
-.stage-screen video.mirrored,.p-cam-frame video.mirrored{transform:scaleX(-1)}
+  .layout-host{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.95fr);gap:12px;align-items:start}
+  .layout-participant{max-width:740px;margin:0 auto}
+  @media(max-width:920px){.layout-host{grid-template-columns:1fr}}
 
-.stage-placeholder{text-align:center;padding:22px 16px;max-width:380px}
-.stage-avatar{
-  width:76px;height:76px;border-radius:50%;margin:0 auto 10px;
-  background:linear-gradient(135deg,#1e4a7a,#0f3460);border:2px solid rgba(255,255,255,0.3);
-  display:flex;align-items:center;justify-content:center;font-size:27px;font-weight:800;color:#fff;
-}
+  /* CLEAR, UNOBSTRUCTED MAIN SCREEN (ZERO OVERLAYS BLOCKING THE FACE) */
+  .stage-screen{
+    position:relative;width:100%;aspect-ratio:16/10;min-height:240px;max-height:66vh;
+    background:#09111f;border-radius:12px;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;color:#fff;
+    border:3px solid #1e293b;transition:border-color .18s,box-shadow .18s;
+  }
+  .stage-screen.speaking-ring{
+    border-color:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.26);
+  }
+  .stage-screen.portrait-box{
+    aspect-ratio:9/15;max-width:360px;max-height:64vh;margin:0 auto;
+  }
+  .stage-screen video{
+    width:100%;height:100%;object-fit:contain;display:block;background:#09111f;
+  }
+  .stage-screen video.fit-cover{object-fit:cover}
+  .stage-screen video.mirrored{transform:scaleX(-1)}
 
-/* SLIM INFO BAR OUTSIDE (BELOW) THE VIDEO FRAME */
-.stage-info-strip{
-  margin-top:8px;padding:7px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--bd);
-  display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;
-}
-.vu-wrap{width:84px;height:7px;background:#cbd5e1;border-radius:5px;overflow:hidden}
-.vu-fill{height:100%;width:8%;background:linear-gradient(90deg,#16a34a,#eab308,#dc2626);transition:width .08s linear}
-.live-dot{width:7px;height:7px;border-radius:50%;background:#16a34a;display:inline-block}
-.rec-dot{width:7px;height:7px;border-radius:50%;background:#dc2626;display:inline-block;animation:pulse 1s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .stage-placeholder{
+    text-align:center;padding:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  }
+  .stage-avatar{
+    width:68px;height:68px;border-radius:50%;background:linear-gradient(135deg,#0f3460,#0284c7);
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:24px;color:#fff;
+    border:2px solid rgba(255,255,255,.35);
+  }
 
-/* TWITCH-STYLE ACTIVE CAMERA STRIP (ONLY CAMERA-ON PARTICIPANTS) */
-.cam-strip-wrap{
-  margin-top:8px;padding:8px;border-radius:9px;background:var(--bg);border:1px solid var(--bd);
-}
-.cam-strip{
-  display:flex;gap:7px;overflow-x:auto;padding-bottom:3px;scroll-snap-type:x proximity;
-}
-.cam-tile{
-  flex:0 0 116px;scroll-snap-align:start;border-radius:8px;overflow:hidden;
-  border:1.5px solid var(--bd);background:#0b1c36;color:#fff;cursor:pointer;
-  transition:border-color .15s, box-shadow .15s;
-}
-.cam-tile.host-tile{border-color:#2563eb}
-.cam-tile.clap-glow{border-color:#d97706;box-shadow:0 0 0 2px rgba(245,158,11,0.35)}
-.cam-tile.speaking{border-color:#16a34a;box-shadow:0 0 0 2px rgba(22,163,74,0.3)}
-.cam-feed{
-  height:68px;display:flex;align-items:center;justify-content:center;position:relative;
-  background:radial-gradient(circle at 50% 35%, #1e3a5f 0%, #09172d 100%);
-}
-.cam-face{
-  width:38px;height:38px;border-radius:50%;background:rgba(255,255,255,0.16);
-  border:1.5px solid rgba(255,255,255,0.38);display:flex;align-items:center;justify-content:center;
-  font-size:13px;font-weight:800;color:#fff;
-}
-.cam-meta{
-  padding:4px 6px;background:rgba(8,22,44,0.92);font-size:10.5px;
-  display:flex;justify-content:space-between;align-items:center;gap:4px;
-}
-.cam-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+  /* SLIM BAR BELOW MAIN VIDEO (NAME, WHO IS TALKING, AUDIO BAR, CLAP PULSE) */
+  .stage-info-strip{
+    margin-top:8px;padding:8px 11px;border-radius:10px;background:#f8fafc;border:1px solid var(--bd);
+    display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  }
+  .vu-wrap{width:84px;height:7px;background:#e2e8f0;border-radius:4px;overflow:hidden;flex-shrink:0}
+  .vu-fill{height:100%;width:0%;background:linear-gradient(90deg,#16a34a,#eab308,#dc2626);transition:width .09s linear}
 
-/* THUMBNAILS ROW FOR CAMERA-OFF PARTICIPANTS (0 VIDEO BANDWIDTH) */
-.tn-wrap{
-  margin-top:8px;padding:7px 9px;border-radius:9px;background:var(--bg);border:1px solid var(--bd);
-}
-.tn-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.tn-chip{
-  display:inline-flex;align-items:center;gap:5px;padding:3px 8px 3px 4px;
-  border-radius:8px;border:1px solid var(--bd);background:var(--card);
-  font-size:11.5px;cursor:pointer;transition:all .15s;
-}
-.tn-chip.clap-glow{border-color:#d97706;background:#fffbeb}
-.tn-chip.speaking{border-color:#16a34a;background:#f0fdf4}
-.tn-av{
-  width:22px;height:22px;border-radius:50%;background:var(--ac-light);color:var(--ac);
-  font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;
-}
-.dot-mic-on{width:6px;height:6px;border-radius:50%;background:#16a34a;display:inline-block}
-.dot-mic-off{width:6px;height:6px;border-radius:50%;background:#94a3b8;display:inline-block}
+  /* SHORT VIDEO SLIDER (ONLY ONLINE CAMERA-ON MEMBERS) */
+  .slider-section{margin-top:10px}
+  .section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+  .section-title{font-size:12px;font-weight:800;color:var(--ac);text-transform:uppercase;letter-spacing:.3px}
+  .video-slider{
+    display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity;
+    -webkit-overflow-scrolling:touch;
+  }
+  .video-slider::-webkit-scrollbar{height:6px}
+  .video-slider::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px}
 
-.sfx-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.sfx-btn{background:var(--bg);border:1px solid var(--bd);font-size:11.5px;padding:4px 9px}
-.sfx-btn.playing{background:var(--ac);color:#fff;border-color:var(--ac)}
+  .slider-tile{
+    flex:0 0 132px;border-radius:10px;border:2px solid var(--bd);background:#0f172a;color:#fff;
+    overflow:hidden;scroll-snap-align:start;position:relative;transition:border-color .16s,box-shadow .16s;
+  }
+  .slider-tile.clickable{cursor:pointer}
+  .slider-tile.is-main{border-color:#0284c7;box-shadow:0 0 0 2px rgba(2,132,199,.25)}
+  .slider-tile.is-speaking{border-color:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.28)}
+  .slider-video-box{
+    width:100%;height:96px;background:#0b1322;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;
+  }
+  .slider-video-box video{width:100%;height:100%;object-fit:cover;display:block}
+  .slider-video-box video.mirrored{transform:scaleX(-1)}
+  .slider-avatar-mini{
+    width:40px;height:40px;border-radius:50%;background:#1e3a8a;color:#fff;
+    display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;
+  }
+  .slider-meta{
+    padding:5px 7px;background:#fff;color:var(--fg);display:flex;flex-direction:column;gap:2px;
+  }
+  .slider-name{font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .slider-sub{font-size:10px;color:var(--mut);display:flex;align-items:center;justify-content:space-between;gap:4px}
+  .talk-dot{width:7px;height:7px;border-radius:50%;background:#22c55e;display:inline-block;flex-shrink:0}
 
-.queue-wrap{display:flex;flex-direction:column;gap:6px;max-height:390px;overflow-y:auto;margin-top:8px}
-.q-row{
-  border:1px solid var(--bd);border-radius:8px;padding:8px 9px;background:var(--bg);
-  display:flex;flex-direction:column;gap:6px;
-}
-.q-row.onstage{border-color:#15803d;background:#f0fdf4}
-.star-btn{
-  padding:2px 6px;font-size:12px;border-radius:6px;border:1px solid var(--bd);
-  background:var(--card);color:#94a3b8;
-}
-.star-btn.lit{background:#fef3c7;border-color:#f59e0b;color:#d97706}
+  /* WHO'S LISTENING / ONLINE SECTION */
+  .online-grid{display:flex;flex-wrap:wrap;gap:6px}
+  .online-chip{
+    display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;
+    border:1.5px solid var(--bd);background:#f8fafc;font-size:12px;font-weight:700;color:var(--fg);
+    transition:border-color .16s,background .16s;
+  }
+  .online-chip.is-speaking{border-color:#22c55e;background:#f0fdf4;color:#14532d}
+  .online-chip.is-main{border-color:#0284c7;background:#f0f9ff}
+  .chip-av{
+    width:22px;height:22px;border-radius:50%;background:var(--ac);color:#fff;
+    display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;flex-shrink:0;
+  }
+  .chip-status{font-size:10.5px;font-weight:700;color:var(--mut)}
 
-/* PARTICIPANT VIEW PHONE/DEVICE SHELL */
-.phone-shell{
-  border:2px solid var(--ac);border-radius:14px;background:var(--bg);
-  overflow:hidden;box-shadow:0 8px 26px rgba(15,52,96,0.12);
-}
-.phone-topbar{
-  background:var(--ac);color:#fff;padding:8px 12px;
-  display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;
-}
-.phone-body{padding:10px}
-.p-cam-frame{
-  width:100%;aspect-ratio:16/9;background:#061224;border-radius:9px;overflow:hidden;
-  border:1.5px solid var(--ac);display:flex;align-items:center;justify-content:center;
-  color:#fff;position:relative;
-}
-.p-cam-frame.portrait-box{aspect-ratio:3/4;max-width:300px;margin:0 auto}
-.p-cam-frame video{width:100%;height:100%;object-fit:contain;display:none;background:#061224}
-.p-cam-frame video.fit-cover{object-fit:cover}
+  /* MINIMAL CONTROLS BAR */
+  .ctrl-bar{
+    display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--bd);
+    align-items:center;justify-content:space-between;
+  }
+  .ctrl-group{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 
-.p-controls{
-  display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;
-}
-.p-ctrl-btn{
-  padding:9px 6px;font-size:12px;font-weight:700;border-radius:9px;
-  flex-direction:column;gap:2px;
-}
+  /* HOST ROSTER ROW */
+  .roster-row{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+    padding:8px 10px;border:1.5px solid var(--bd);border-radius:9px;background:#f8fafc;margin-bottom:7px;
+  }
+  .roster-row.is-main{border-color:#0284c7;background:#f0f9ff}
+  .roster-row.is-speaking{border-color:#22c55e;background:#f0fdf4}
 
-.vote-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
-.vote-btn{
-  width:100%;justify-content:space-between;padding:9px 12px;font-size:13px;font-weight:700;
-  border-radius:8px;background:var(--card);border:1px solid var(--bd);color:var(--fg);
-}
-.vote-btn.picked{background:var(--ac);color:#fff;border-color:var(--ac)}
+  .sfx-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .sfx-btn{padding:7px 6px;font-size:12px;text-align:center}
 
-.bar-track{height:8px;background:#e2e8f0;border-radius:5px;overflow:hidden;margin-top:4px}
-.bar-fill{height:100%;background:linear-gradient(90deg,#0f3460,#2563eb);transition:width .25s}
-.bar-fill.warn{background:linear-gradient(90deg,#d97706,#dc2626)}
+  .rec-banner{
+    margin-top:8px;padding:7px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fca5a5;
+    display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#991b1b;font-weight:700;
+  }
+  .rec-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#dc2626;margin-right:5px;animation:recblink 1s infinite}
+  @keyframes recblink{0%,100%{opacity:1}50%{opacity:.2}}
 
-.event-log{
-  max-height:165px;overflow-y:auto;background:#0f172a;color:#e2e8f0;
-  border-radius:8px;padding:8px 10px;font:11.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;
-  margin-top:6px;
-}
-.event-log div{padding:1px 0;border-bottom:1px solid rgba(255,255,255,0.06)}
-
-.gate-card{
-  max-width:480px;margin:50px auto;background:var(--card);border:1px solid var(--bd);
-  border-left:4px solid var(--ac);border-radius:12px;padding:20px;box-shadow:var(--shadow);
-}
+  .gate-card{max-width:460px;margin:48px auto;text-align:center;padding:24px;background:var(--c);border:1px solid var(--bd);border-radius:14px}
+  .hidden{display:none!important}
 </style>
 </head>
 <body>
 
 <header>
-  <div>
-    <h1>SING FRO<span style="color:#8b0000;font-weight:900">M</span> HO<span style="color:#8b0000;font-weight:900">M</span>E</h1>
-    <div class="sub-fnd">A project of B. S. Tikariya Cultural Foundation ® · Live Stage Simulator (Superadmin Sandbox)</div>
+  <div class="brand-row">
+    <img src="assets/logo.jpg" alt="Sing From Home" onerror="this.style.display='none'">
+    <div>
+      <h1>SING FRO<span style="color:#8b0000;font-weight:900">M</span> HO<span style="color:#8b0000;font-weight:900">M</span>E</h1>
+      <div class="sub-fnd">A project of B. S. Tikariya Cultural Foundation ® · Live Stage</div>
+    </div>
   </div>
-  <div class="row">
-    <span class="badge badge-info">Isolated Sandbox · Zero SFH Impact</span>
-    <button onclick="location.href='index.html'">← Back to SFH App</button>
+  <div class="hdr-actions">
+    <span id="role_pill" class="badge badge-info hidden"></span>
+    <div id="super_view_switch" class="row hidden" style="gap:4px">
+      <button id="btn_view_host" class="active-tab" style="padding:5px 9px;font-size:12px" onclick="setSuperView('host')">Host View</button>
+      <button id="btn_view_part" style="padding:5px 9px;font-size:12px" onclick="setSuperView('participant')">Participant View</button>
+    </div>
+    <button onclick="leaveStage()">← Return to SFH</button>
   </div>
 </header>
 
-<main id="gate_root">
+<div id="gate_root">
   <div class="gate-card">
-    <h2 style="margin:0 0 6px;font-size:17px;color:var(--ac)">Verifying Superadmin Access...</h2>
-    <p class="m" style="margin:0">Checking your Sing From Home Superadmin session (read-only).</p>
+    <div class="m">Checking your Sing From Home account…</div>
   </div>
-</main>
+</div>
 
-<main id="app_root" style="display:none">
-  <!-- TOP SANDBOX BAR -->
-  <div class="sandbox-bar">
+<!-- Hidden container for remote live audio playback -->
+<div id="remote_audio_bin" style="display:none"></div>
+
+<main id="app_root" class="hidden">
+  <!-- Audio unlock prompt shown ONLY if browser autoplay policy blocks remote audio -->
+  <div id="audio_unlock_bar" class="c hidden" style="border-left:4px solid var(--warn);background:var(--warn-bg);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:9px 12px">
+    <span style="font-size:12.5px;font-weight:700;color:#92400e">Tap once to hear live stage audio on this device.</span>
+    <button class="pri" style="padding:5px 11px;font-size:12px" onclick="unlockAllRemoteAudio()">Enable Stage Audio</button>
+  </div>
+
+  <div id="stage_layout" class="layout-participant">
+    <!-- PRIMARY STAGE COLUMN (SHOWN TO BOTH HOST AND PARTICIPANTS) -->
     <div>
-      <b style="color:var(--ac);font-size:14px">Full-Featured Live Stage Simulator</b>
-      <div class="m">Clear wide camera · Active-Camera Strip + Thumbnails · Minimal participant controls · Local song capture · Zero SFH impact</div>
-    </div>
-    <div class="row">
-      <div class="mode-tabs">
-        <button id="mode_split" class="active-mode" onclick="setViewMode('split')">Split View (Host + Participant)</button>
-        <button id="mode_host" onclick="setViewMode('host')">Host View</button>
-        <button id="mode_participant" onclick="setViewMode('participant')">Participant View</button>
-      </div>
-      <button class="on" id="btn_auto_sim" onclick="toggleAutoSimulation()">Run Full Auto-Test</button>
-      <button class="danger" onclick="resetSimulation()">Reset Test</button>
-    </div>
-  </div>
-
-  <!-- WORKSPACE -->
-  <div id="workspace" class="workspace-split">
-    <!-- LEFT: HOST / SUPERADMIN CONSOLE -->
-    <div id="host_col">
-      <!-- SESSION + ROOM MIC GAP CONTROLS -->
-      <div class="c">
-        <div class="row" style="justify-content:space-between">
-          <div class="row">
-            <b>Session &amp; Room Mic Controls</b>
-            <span class="badge badge-warn" id="sim_clock_badge">Session Ready · 00:00</span>
-            <span class="badge badge-info" id="room_mic_mode_badge">Song Mode: Audience Muted</span>
-          </div>
-          <div class="row">
-            <button id="btn_session_toggle" class="pri" onclick="toggleSessionTimer()">Start Session</button>
-            <button id="rnd_1" class="on" onclick="setRound(1)">R1</button>
-            <button id="rnd_2" onclick="setRound(2)">R2</button>
-            <button id="rnd_3" onclick="setRound(3)">R3</button>
-          </div>
-        </div>
-
-        <div class="row" style="margin-top:8px;padding:7px 9px;border-radius:8px;background:var(--bg);border:1px solid var(--bd);justify-content:space-between">
-          <div class="row">
-            <button id="btn_host_mic" class="on" onclick="toggleHostMic()">Host Mic: LIVE (Always Ready)</button>
-            <button id="btn_gap_mics" class="pri" onclick="toggleAllAudienceMics()">Open All Mics (Gap Between Songs)</button>
-          </div>
-          <button class="pri" onclick="nextSingerOnStage()">Next Singer →</button>
-        </div>
-
-        <div class="row" style="margin-top:8px">
-          <label class="m" style="flex:1;min-width:150px">Theme
-            <input id="inp_theme" style="width:100%;margin-top:2px" oninput="setThemeHost('theme', this.value)">
-          </label>
-          <label class="m" style="flex:1;min-width:150px">Host (Reserved #1)
-            <input id="inp_host" style="width:100%;margin-top:2px;text-transform:uppercase" onchange="setThemeHost('host', this.value)">
-          </label>
-        </div>
-      </div>
-
-      <!-- CLEAR CAMERA STAGE + INFO STRIP BELOW + ACTIVE CAMERA STRIP + THUMBNAILS -->
+      <!-- 1. MAIN SCREEN (CLEAR, UNOBSTRUCTED WIDE VIDEO) -->
       <div class="c" style="padding:10px">
-        <!-- 100% CLEAR VIDEO SCREEN (ZERO OVERLAYS OR NOTIFICATIONS ON CAMERA) -->
-        <div class="stage-frame-wrap">
-          <div class="stage-screen" id="stage_screen">
-            <video id="local_video" autoplay playsinline muted></video>
-            <div class="stage-placeholder" id="stage_placeholder">
-              <div class="stage-avatar" id="stage_avatar">MT</div>
-              <div style="font-size:17px;font-weight:800" id="stage_singer_name">MANOJ TIKARIYA</div>
-              <div style="font-size:12.5px;color:#cbd5e1;margin-top:3px" id="stage_song_title">LAG JA GALE</div>
-              <div style="font-size:11px;color:#94a3b8;margin-top:7px">
-                Clear, unobstructed wide camera screen — zero notifications or overlays cover the singer
-              </div>
-            </div>
+        <div id="main_stage_frame" class="stage-screen">
+          <video id="main_stage_video" autoplay playsinline muted></video>
+          <div id="main_stage_placeholder" class="stage-placeholder">
+            <div id="main_stage_avatar" class="stage-avatar">SFH</div>
+            <div id="main_stage_ph_name" style="font-weight:800;font-size:16px">Waiting for Stage</div>
+            <div id="main_stage_ph_sub" style="font-size:12px;color:#cbd5e1">Camera will appear here</div>
           </div>
         </div>
 
-        <!-- SLIM INFO BAR BELOW VIDEO (OUTSIDE THE CAMERA SCREEN) -->
+        <!-- SLIM INFO BAR BELOW MAIN VIDEO (ZERO FACE OBSTRUCTION) -->
         <div class="stage-info-strip">
-          <div class="row" style="gap:8px">
-            <span class="badge badge-ok" id="info_onstage_lbl">ON STAGE: MANOJ TIKARIYA</span>
-            <span style="font-size:12px;font-weight:700" id="info_song_lbl">YEH SHAAM MASTANI</span>
-            <span class="m" id="info_round_lbl">Round 1</span>
-            <span class="badge badge-warn" id="info_pulse_badge" style="display:none"></span>
+          <div class="row" style="gap:7px;min-width:0">
+            <b id="main_name_lbl" style="font-size:13.5px;color:var(--ac)">Waiting…</b>
+            <span id="main_role_badge" class="badge badge-info hidden"></span>
+            <span id="talking_now_badge" class="badge badge-talk hidden"></span>
+            <span id="pulse_badge" class="badge badge-warn hidden"></span>
           </div>
           <div class="row" style="gap:8px">
-            <span class="badge badge-live" id="rec_status_badge" style="display:none"><span class="rec-dot"></span> REC 00:00</span>
-            <div class="vu-wrap" title="Stage Audio Level"><div class="vu-fill" id="vu_fill"></div></div>
-            <span class="m" id="info_room_count">22 in room</span>
+            <div class="vu-wrap" title="Microphone Level"><div class="vu-fill" id="vu_fill"></div></div>
+            <button id="btn_quick_switch" class="sky hidden" style="padding:4px 10px;font-size:12px" onclick="switchToNextVideo()">Switch Video</button>
           </div>
         </div>
 
-        <!-- CAMERA, WIDE FRAMING, AND LOCAL CAPTURE CONTROLS (HOST TEST TOOLS) -->
-        <div class="row" style="justify-content:space-between;margin-top:8px">
-          <div class="row">
-            <button class="pri" id="btn_media" onclick="toggleLocalMedia()">Start Wide Camera &amp; Mic</button>
-            <select id="sel_camera" onchange="onCameraSelectChange(this.value)" title="Select Camera" style="max-width:205px">
-              <option value="facing:user">Front Camera (Wide)</option>
-              <option value="facing:environment">Rear Camera (Wide)</option>
-            </select>
-            <button onclick="flipCamera()">Flip Camera</button>
-            <button id="btn_frame_mode" class="soft" onclick="cycleFrameMode()">Frame: Wide Uncropped</button>
-            <button id="btn_mirror" class="soft" onclick="toggleMirrorVideo()">Mirror: ON</button>
-          </div>
-        </div>
-        <div class="row" style="margin-top:6px;justify-content:space-between">
-          <div class="row">
-            <button id="btn_synth_tone" onclick="toggleBackingTone()">Test Stage Audio</button>
-            <button id="btn_rec_host" class="soft" onclick="toggleSongRecording('video')">Record Song (Local Video)</button>
-            <button id="btn_rec_audio" class="soft" onclick="toggleSongRecording('audio')">Record Audio Only</button>
-          </div>
-          <span class="m" id="media_status_note">Natural wide sensor · Uncropped · Auto musician audio</span>
+        <!-- RECORDING STATUS (SHOWN ONLY WHILE RECORDING ON THIS DEVICE) -->
+        <div id="rec_active_bar" class="rec-banner hidden">
+          <span><span class="rec-dot"></span>Recording to your device · <span id="rec_timer_lbl">00:00</span></span>
+          <button class="danger" style="padding:4px 10px;font-size:11.5px" onclick="stopSongRecording()">Stop & Save</button>
         </div>
 
-        <!-- TWITCH-STYLE ACTIVE CAMERA STRIP (ONLY CAMERA-ON MEMBERS) -->
-        <div class="cam-strip-wrap">
-          <div class="row" style="justify-content:space-between;margin-bottom:6px">
-            <b style="font-size:12px">Active Cameras Strip (<span id="host_cam_on_count">0</span> Cameras ON)</b>
-            <span class="m" style="font-size:11px">Only members with Camera ON appear here (swipeable · max 4 downloaded at once)</span>
+        <!-- ESSENTIAL CONTROLS BAR -->
+        <div class="ctrl-bar">
+          <div class="ctrl-group">
+            <button id="btn_mic_toggle" class="ok" onclick="toggleMyMic()">Mic On</button>
+            <button id="btn_cam_toggle" class="sky" onclick="toggleMyCam()">Video On</button>
+            <button id="btn_flip_cam" onclick="flipCamera()">Flip Camera</button>
+            <button onclick="sendClap('Clap')">Clap</button>
+            <button id="btn_rec_song" class="soft hidden" onclick="toggleSongRecording('video')">Record My Song</button>
           </div>
-          <div class="cam-strip" id="host_cam_strip"></div>
+          <div class="ctrl-group">
+            <button id="btn_leave_stage" class="danger" onclick="leaveStage()">Leave</button>
+          </div>
         </div>
+        <div id="media_err_note" class="m hidden" style="margin-top:6px;color:#b45309"></div>
+      </div>
 
-        <!-- CAMERA-OFF LISTENERS THUMBNAILS (TN) -->
-        <div class="tn-wrap">
-          <div class="row" style="justify-content:space-between">
-            <b style="font-size:12px">Listeners Thumbnails — Camera OFF (<span id="host_tn_count">0</span>)</b>
-            <span class="m" style="font-size:11px">0 video bandwidth · Click any member to inspect in Participant View</span>
-          </div>
-          <div class="tn-grid" id="host_tn_grid"></div>
+      <!-- 2. SHORT VIDEO SLIDER (ONLY ONLINE MEMBERS WITH CAMERA ON) -->
+      <div class="c" style="padding:10px">
+        <div class="section-head">
+          <span class="section-title">Active Cameras (<span id="slider_count">0</span>)</span>
+          <span id="slider_hint" class="m">Swipe to see active cameras</span>
         </div>
+        <div id="video_slider" class="video-slider"></div>
+        <div id="video_slider_empty" class="m" style="padding:6px 2px">No active cameras yet.</div>
+      </div>
 
-        <!-- AUDIO REACTIONS SOUNDBOARD -->
-        <div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--bd)">
-          <div class="row" style="justify-content:space-between">
-            <b style="font-size:12.5px">Audio Reactions Soundboard</b>
-            <span class="m">Plays audio &amp; updates strip below stage</span>
-          </div>
-          <div class="sfx-grid" id="sfx_grid"></div>
+      <!-- 3. WHO'S LISTENING / ONLINE -->
+      <div class="c" style="padding:10px">
+        <div class="section-head">
+          <span class="section-title">Who's Listening / Online (<span id="online_count">0</span>)</span>
+          <span id="listening_count_lbl" class="m">0 camera-off listening</span>
+        </div>
+        <div id="listening_section" class="hidden" style="margin-bottom:8px">
+          <div class="m" style="margin-bottom:4px;font-weight:700">Listening (Camera Off)</div>
+          <div id="listening_grid" class="online-grid"></div>
+        </div>
+        <div>
+          <div class="m" style="margin-bottom:4px;font-weight:700">Online Right Now</div>
+          <div id="online_grid" class="online-grid"></div>
         </div>
       </div>
 
-      <!-- LOCAL RECORDINGS SAVED ON THIS DEVICE (ZERO CLOUD) -->
-      <div class="c" id="recordings_card" style="display:none">
-        <div class="row" style="justify-content:space-between">
-          <div>
-            <b>Saved Song Recordings (Local Device Only · 0 Cloud Storage)</b>
-            <div class="m">Captured directly on the singer's device via MediaRecorder — never uploaded to any server</div>
-          </div>
-          <button style="font-size:11px;padding:3px 8px" onclick="clearSavedRecordings()">Clear List</button>
+      <!-- LOCAL ON-DEVICE RECORDINGS (SHOWN ONLY AFTER USER RECORDS A SONG) -->
+      <div id="local_recs_card" class="c hidden" style="padding:10px">
+        <div class="section-head">
+          <span class="section-title">My Recorded Songs (Saved on This Device)</span>
         </div>
-        <div id="recordings_list" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
-      </div>
-
-      <!-- TEST PARTICIPANTS & SINGING QUEUE -->
-      <div class="c">
-        <div class="row" style="justify-content:space-between">
-          <div>
-            <b>Test Participants &amp; Singing Queue (<span id="queue_count_lbl">0</span> Singers)</b>
-            <div class="m">Manage test singers, toggle Camera ON/OFF, Mute/Unmute individual mics, score ★1–★5, and put On Stage</div>
-          </div>
-          <div class="row">
-            <button class="soft" onclick="addRandomTestSinger()">+ Random Singer</button>
-            <button class="soft" onclick="simulateBatchJoin(5)">+5 Join (Camera ON)</button>
-          </div>
-        </div>
-
-        <div class="row" style="margin-top:8px">
-          <input id="new_p_name" placeholder="Test Singer Name" style="flex:1.2;min-width:130px;text-transform:uppercase">
-          <input id="new_p_song" placeholder="Song Title (optional)" style="flex:1.3;min-width:140px;text-transform:uppercase">
-          <select id="new_p_status">
-            <option value="ontime">On-Time (Eligible)</option>
-            <option value="late">Late (Not Eligible)</option>
-          </select>
-          <button class="pri" onclick="addCustomTestSinger()">+ Add Singer</button>
-        </div>
-
-        <div class="queue-wrap" id="queue_list"></div>
-      </div>
-
-      <!-- LIVE VOTING TESTS (1-MIN SOTD + 30s SOTM R1/R2/R3) -->
-      <div class="c">
-        <div class="row" style="justify-content:space-between">
-          <div>
-            <b>1-Min SOTD Live Vote Meter (Test)</b>
-            <div class="m">Opens clean singer-only vote card on Participant View for starred eligible singers</div>
-          </div>
-          <span class="badge badge-warn" id="sotd_timer_lbl">Idle</span>
-        </div>
-        <div class="row" style="margin-top:8px">
-          <button class="pri" onclick="startSotdVote(60)">Start 1-Min Vote</button>
-          <button class="soft" onclick="startSotdVote(15)">15s Quick Test</button>
-          <button class="danger" id="btn_sotd_stop" onclick="stopSotdVote()" disabled>Stop Vote</button>
-          <button class="on" onclick="simulateAudienceSotdVotes()">Simulate Audience Votes</button>
-          <button class="warn" onclick="declareTopSotdWinner()">Declare SOTD Winner</button>
-        </div>
-        <div id="host_sotd_tally" style="margin-top:8px"></div>
-      </div>
-
-      <div class="c">
-        <div class="row" style="justify-content:space-between">
-          <div>
-            <b>SOTM Final 30s Blind Vote (Round 1 / 2 / 3 Test)</b>
-            <div class="m">Separate blind 5-star audience voting per finalist and round</div>
-          </div>
-          <span class="badge badge-info" id="sotm_timer_lbl">Idle</span>
-        </div>
-        <div class="row" style="margin-top:8px">
-          <select id="sotm_finalist_sel" style="flex:1;min-width:140px"></select>
-          <select id="sotm_round_sel">
-            <option value="1">Round 1</option>
-            <option value="2">Round 2</option>
-            <option value="3">Round 3</option>
-          </select>
-          <button class="pri" onclick="startSotmVote(30)">Start 30s Blind Vote</button>
-          <button class="soft" onclick="startSotmVote(10)">10s Quick</button>
-          <button class="on" onclick="simulateAudienceSotmVotes()">Simulate Ratings</button>
-          <button class="danger" onclick="stopSotmVote()">Stop</button>
-        </div>
-        <div id="host_sotm_summary" style="margin-top:8px"></div>
-      </div>
-
-      <!-- AUDIENCE MEMBERS MANAGEMENT (CAMERA ON/OFF + INDIVIDUAL MUTE) -->
-      <div class="c">
-        <div class="row" style="justify-content:space-between">
-          <div>
-            <b>Audience Members (<span id="aud_count">0</span>)</b>
-            <div class="m">Click Cam to move a test participant between the Active-Camera Strip and Thumbnails, or Mic to mute individually</div>
-          </div>
-        </div>
-        <div id="aud_manage_list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:6px;margin-top:8px"></div>
-      </div>
-
-      <!-- EVENT LOG -->
-      <div class="c">
-        <div class="row" style="justify-content:space-between">
-          <b>Simulation Event Log</b>
-          <button style="padding:3px 8px;font-size:11px" onclick="clearEventLog()">Clear Log</button>
-        </div>
-        <div class="event-log" id="event_log"></div>
+        <div id="local_recs_list"></div>
       </div>
     </div>
 
-    <!-- RIGHT: INTERACTIVE PARTICIPANT VIEW (MINIMAL ESSENTIALS ONLY, ZERO JARGON) -->
-    <div id="participant_col">
-      <div class="phone-shell">
-        <div class="phone-topbar">
-          <div>
-            <div style="font-weight:800;font-size:13px">PARTICIPANT VIEW</div>
-            <div style="font-size:11px;opacity:.88">Simple, non-technical view seen by every participant</div>
-          </div>
-          <select id="sel_view_participant" onchange="setViewedParticipant(this.value)" style="max-width:190px;font-size:11.5px;padding:3px 6px"></select>
+    <!-- HOST / SUPERADMIN SIDEBAR (STRICTLY HIDDEN FOR PARTICIPANTS) -->
+    <div id="host_sidebar" class="hidden">
+      <!-- HOST VIDEO SWITCHING & MIC CONTROLS -->
+      <div class="c">
+        <h2>Host Stage Controls</h2>
+        <div class="row" style="margin-bottom:10px">
+          <button id="btn_host_all_mics" class="pri" style="flex:1" onclick="toggleAllAudienceMics()">Mute All Audience</button>
+          <button id="btn_auto_switch" class="soft" style="flex:1" onclick="toggleAutoSwitchSpeaker()">Auto-Switch Speaker: OFF</button>
         </div>
-        <div class="phone-body" id="participant_view_body"></div>
+
+        <div class="row" style="margin-bottom:8px">
+          <label class="m" style="flex:1;min-width:150px">Camera Select
+            <select id="cam_select" onchange="onCameraSelectChange(this.value)" style="width:100%;margin-top:3px">
+              <option value="">Default Wide Camera</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="row" style="gap:6px">
+          <button id="btn_frame_mode" style="font-size:12px;padding:6px 9px" onclick="cycleFrameMode()">Frame: Wide Uncropped</button>
+          <button id="btn_mirror_mode" style="font-size:12px;padding:6px 9px" onclick="toggleMirrorVideo()">Mirror: ON</button>
+          <button id="btn_rec_audio_only" style="font-size:12px;padding:6px 9px" onclick="toggleSongRecording('audio')">Record Audio Only</button>
+        </div>
+      </div>
+
+      <!-- REAL ONLINE MEMBERS & SWITCH VIDEO ROSTER -->
+      <div class="c">
+        <div class="section-head">
+          <h2 style="margin:0">Online Stage Roster (<span id="roster_count">0</span>)</h2>
+          <span id="host_talking_summary" class="m">No one talking</span>
+        </div>
+        <div id="host_roster_list"></div>
+      </div>
+
+      <!-- LIVE AUDIO REACTIONS -->
+      <div class="c">
+        <h2>Audio Reactions</h2>
+        <div class="sfx-grid">
+          <button class="sfx-btn" onclick="triggerReaction('Applause')">Applause</button>
+          <button class="sfx-btn" onclick="triggerReaction('Wah!')">Wah!</button>
+          <button class="sfx-btn" onclick="triggerReaction('Bravo!')">Bravo!</button>
+        </div>
       </div>
     </div>
   </div>
-
-  <!-- COLLAPSIBLE ₹0/MONTH BANDWIDTH GUARD (35 PARTICIPANTS + ACTIVE CAMERA STRIP MATH) -->
-  <details class="c" style="margin-top:6px">
-    <summary style="cursor:pointer;font-weight:800;color:var(--ac);font-size:13.5px">₹0/Month Bandwidth Guard (Main Singer + 4 Visible Active-Camera Strip Tiles)</summary>
-    <div style="margin-top:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px">
-      <div style="border:1px solid var(--bd);border-radius:8px;padding:10px;background:var(--bg)">
-        <div class="row" style="justify-content:space-between">
-          <b>Monthly Cloudflare Free Tier Calculator</b>
-          <span id="cost_pill" class="badge badge-ok">₹0 / month</span>
-        </div>
-        <div class="m" style="margin-top:3px">Cloudflare Realtime Free Tier: <b>1,000 GB / month free</b> (uploads are free)</div>
-        <div class="row" style="margin-top:8px">
-          <label class="m" style="flex:1">Main Stage + Strip Profile
-            <select id="sel_quality" onchange="recalcBandwidth()" style="width:100%;margin-top:2px">
-              <option value="0.55">360p Wide Stage + 3 Strip Tiles (~0.55 Mbps)</option>
-              <option value="0.82" selected>480p Wide Stage + 4 Strip Tiles (~0.82 Mbps · Recommended)</option>
-              <option value="1.15">480p Sharp + 6 Strip Tiles (~1.15 Mbps)</option>
-            </select>
-          </label>
-        </div>
-        <div class="row" style="margin-top:6px">
-          <label class="m" style="flex:1">Avg Participants
-            <input id="inp_part" type="number" min="2" max="50" value="25" oninput="recalcBandwidth()" style="width:100%;margin-top:2px">
-          </label>
-          <label class="m" style="flex:1">Hours / Month
-            <input id="inp_hrs" type="number" min="5" max="100" value="50" oninput="recalcBandwidth()" style="width:100%;margin-top:2px">
-          </label>
-        </div>
-        <div class="bar-track" style="margin:8px 0 4px"><div class="bar-fill" id="bw_fill" style="width:44%"></div></div>
-        <div class="row" style="justify-content:space-between;font-size:12px">
-          <span id="bw_used_txt"><b>443 GB</b> / 1,000 GB Free</span>
-          <span id="bw_headroom_txt" style="color:#15803d;font-weight:700">557 GB free margin</span>
-        </div>
-      </div>
-
-      <div style="border:1px solid var(--bd);border-radius:8px;padding:10px;background:var(--bg)">
-        <b style="color:var(--ac)">Design Highlights Built Into This Simulator</b>
-        <ul class="m" style="margin:6px 0 0;padding-left:18px;line-height:1.55">
-          <li><b>Clear Wide Camera:</b> Uncropped natural sensor capture with zero text or notifications over the face.</li>
-          <li><b>Twitch-Style Active Strip:</b> Camera ON by default; only active cameras appear on the strip, while Camera OFF members sit cleanly as Thumbnails (TN).</li>
-          <li><b>Host Gap Mic Control:</b> Host mic is always ready; 1 tap opens all audience mics between songs and auto-mutes again when the next singer begins.</li>
-          <li><b>Local Song Capture:</b> Active singer can record their own song directly to their device Downloads folder (0 cloud storage, 0 bandwidth).</li>
-        </ul>
-      </div>
-    </div>
-  </details>
 </main>
 
 <script type="module">
@@ -541,7 +345,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-// Read-only Firebase Auth + own user-profile check on default app (shares login with index.html).
+// Read-only Firebase Auth + own user-profile verification on default app (shares login with index.html).
 // Zero Firestore writes — live SFH sessions are never disturbed.
 const FIREBASE_CFG = {
   apiKey: "AIzaSyDe0qD1wnPQH5H9wewX59gj5D16aAYhIOU",
@@ -555,1863 +359,1204 @@ const fbApp = initializeApp(FIREBASE_CFG);
 const fbAuth = getAuth(fbApp);
 const fbDb = getFirestore(fbApp);
 
-const STORAGE_KEY = 'sfh_stage_sandbox_v3';
-const CHANNEL = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('sfh_stage_sandbox_v3') : null;
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' }
+  ]
+};
 
-const SAMPLE_RANDOM_SINGERS = [
-  { name: 'CHHAYA AGRAWAL', song: 'AJEEB DASTAN HAI YEH' },
-  { name: 'SAMRIDDHI PATHAK', song: 'LAG JA GALE' },
-  { name: 'UJJWALA JAIN', song: 'TERE BINA ZINDAGI SE' },
-  { name: 'VIJAY BHUKHTAR', song: 'MERE MEHBOOB QAYAMAT HOGI' },
-  { name: 'ANU BADWANE', song: 'AAPKI NAZRON NE SAMJHA' },
-  { name: 'VANDANA PORWAL', song: 'PIYA TOSE NAINA LAGE RE' },
-  { name: 'SUREKHA TAWARE', song: 'BAHON MEIN CHALE AAO' },
-  { name: 'SUNITA RAUT', song: 'RAHEN NA RAHEN HUM' },
-  { name: 'DEEPAK DESHMUKH', song: 'O MERE DIL KE CHAIN' }
-];
+// ============================================================================
+// REAL-USER IDENTITY & ROOM STATE (ZERO DUMMY SINGERS)
+// ============================================================================
+let ME = {
+  uid: '',
+  name: '',
+  role: 'participant', // 'host' for MANOJ TIKARIYA (Superadmin), 'participant' for SUREKHA TIKARIYA
+  isSuper: false,
+  peerId: '',
+  camOn: true,
+  selfMuted: false
+};
+let superViewMode = 'host'; // Only Superadmin can preview 'participant' view
 
-const SFX_ITEMS = [
-  { id: 'applause_high', label: 'Applause High' },
-  { id: 'applause_low', label: 'Applause Low' },
-  { id: 'single_clap', label: 'Single Clap' },
-  { id: 'double_clap', label: 'Double Clap' },
-  { id: 'drum_roll', label: 'Drum Roll' },
-  { id: 'fanfare', label: 'Fanfare' }
-];
+let ROOM = {
+  peers: [],
+  mainVideoPeerId: null,
+  allAudienceMicsOpen: true,
+  autoSwitchSpeaker: false,
+  lastPulse: null
+};
 
-function createDefaultState() {
-  return {
-    theme: 'Golden Retro Classics',
-    host: 'MANOJ TIKARIYA',
-    round: 1,
-    sessionRunning: false,
-    sessionSeconds: 0,
-    activeSingerName: 'SANTOSH BHAROTE',
-    hostMicOn: true,
-    allAudienceMicsOpen: false, // false = Song Mode (audience muted); true = Gap Between Songs (mics open)
-    lastPulseMsg: '',
-    queue: [
-      { id: 'q1', name: 'MANOJ TIKARIYA', eligible: true, camOn: true, selfMuted: false, hostMuted: false, songs: { 1: 'YEH SHAAM MASTANI', 2: 'PAL PAL DIL KE PAAS', 3: '' }, stars: { 1: 5, 2: 0, 3: 0 }, joinedAt: '20:20' },
-      { id: 'q2', name: 'SANTOSH BHAROTE', eligible: true, camOn: true, selfMuted: false, hostMuted: false, songs: { 1: 'LAG JA GALE', 2: 'TERE CHEHRE SE', 3: '' }, stars: { 1: 5, 2: 0, 3: 0 }, joinedAt: '20:22' },
-      { id: 'q3', name: 'SURESH GHADSING', eligible: true, camOn: true, selfMuted: false, hostMuted: false, songs: { 1: 'CHINGARI KOI BHADKE', 2: 'E MERI ZOHRA ZABEE', 3: '' }, stars: { 1: 4, 2: 0, 3: 0 }, joinedAt: '20:24' },
-      { id: 'q4', name: 'VIJAY SUTRAVE', eligible: true, camOn: true, selfMuted: false, hostMuted: false, songs: { 1: 'MERE SAPNON KI RANI', 2: 'CHANDAN SA BADAN', 3: '' }, stars: { 1: 5, 2: 0, 3: 0 }, joinedAt: '20:25' },
-      { id: 'q5', name: 'SANDHYA G', eligible: true, camOn: true, selfMuted: false, hostMuted: false, songs: { 1: 'MERE NAINA SAWAN BHADON', 2: 'AAJ PHIR JEENE KI TAMANNA', 3: '' }, stars: { 1: 4, 2: 0, 3: 0 }, joinedAt: '20:27' },
-      { id: 'q6', name: 'SHEETAL PONALA', eligible: true, camOn: false, selfMuted: false, hostMuted: false, songs: { 1: 'RAHEN NA RAHEN HUM', 2: '', 3: '' }, stars: { 1: 0, 2: 0, 3: 0 }, joinedAt: '20:30' },
-      { id: 'q7', name: 'NITIN POL', eligible: false, camOn: true, selfMuted: false, hostMuted: false, songs: { 1: 'ROOP TERA MASTANA', 2: '', 3: '' }, stars: { 1: 0, 2: 0, 3: 0 }, joinedAt: '20:52' }
-    ],
-    audience: [
-      { name: 'SUREKHA TIKARIYA', camOn: true, selfMuted: false, hostMuted: false },
-      { name: 'RAJESH GARJE', camOn: true, selfMuted: false, hostMuted: false },
-      { name: 'SHILA RAITHATHA', camOn: true, selfMuted: false, hostMuted: false },
-      { name: 'ANITA K', camOn: true, selfMuted: false, hostMuted: false },
-      { name: 'MEENA S', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'KAVITA D', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'SUNIL J', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'REKHA N', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'ASHOK V', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'PRITI G', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'MUKESH R', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'SONALI B', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'RAMESH K', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'NEETA P', camOn: false, selfMuted: false, hostMuted: false },
-      { name: 'VINOD S', camOn: false, selfMuted: false, hostMuted: false }
-    ],
-    leftRoom: {}, // participantName -> true (for testing Leave / Rejoin)
-    sotdVote: { active: false, remaining: 0, duration: 60, candidates: [], ballots: {} },
-    declaredSotd: [],
-    sotmVote: { active: false, remaining: 0, finalist: '', round: 1, ballots: {} },
-    events: [
-      { ts: fmtClockNow(), msg: 'Stage simulator ready: wide clear camera, Active-Camera Strip, Thumbnails, and local song capture.' }
-    ]
-  };
-}
+// WebSocket + WebRTC state
+let ws = null;
+let wsReconnectTimer = null;
+let wsPingTimer = null;
+let wsStopped = false;
+const peerConnections = new Map(); // remotePeerId -> RTCPeerConnection
+const remoteStreams = new Map();   // remotePeerId -> MediaStream
+const remoteAudioEls = new Map();  // remotePeerId -> HTMLAudioElement
+const pendingIceMap = new Map();   // remotePeerId -> RTCIceCandidateInit[]
 
-let STATE = loadState();
-let VIEW_MODE = window.innerWidth < 1040 ? 'host' : 'split';
-let VIEWED_PARTICIPANT = 'SANTOSH BHAROTE';
-let CLAP_GLOWS = {}; // participantName -> expiry timestamp
-
-let sessionTimerId = null;
-let sotdTimerId = null;
-let sotmTimerId = null;
-let autoSimTimerIds = [];
-let autoSimRunning = false;
-
-// Media & Camera state
+// Camera / Mic / VAD / Recording state
 let localStream = null;
-let frameMode = 'wide'; // 'wide' (16:9 uncropped contain), 'portrait' (3:4 uncropped contain), 'fill' (16:9 cover)
-let selectedCamera = 'facing:user';
+let currentFacingMode = 'user';
+let selectedDeviceId = '';
+let frameMode = 'wide'; // 'wide' | 'portrait' | 'fill'
 let mirrorVideo = true;
-let availableCameras = [];
-let vuAudioCtx = null;
-let vuTimer = null;
-let backingCtx = null;
-let backingDest = null;
-let backingOscs = [];
-let backingPlaying = false;
 
-// Local MediaRecorder state (0 cloud storage!)
+let vadAudioCtx = null;
+let vadAnalyser = null;
+let vadTimer = null;
+let vadSpeaking = false;
+let vadLastVoiceTs = 0;
+let vadLastSentSpeaking = false;
+let vadLastSentLevel = 0;
+let vadLastSentTs = 0;
+
 let mediaRecorder = null;
-let recChunks = [];
-let recMode = 'video';
-let recSeconds = 0;
-let recTimerId = null;
-let recSingerName = '';
-let recSongTitle = '';
-let SAVED_RECORDINGS = []; // local in-memory blobs only
+let recordedChunks = [];
+let recStartedAt = 0;
+let recTimerInt = null;
+let localRecordings = [];
+let sfxAudioCtx = null;
 
-// Audio Reactions synth state
-let sfxCtx = null;
-let sfxNodes = [];
-let sfxTimers = [];
-let sfxCurrentId = '';
+// ============================================================================
+// HELPERS
+// ============================================================================
+function e(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
-const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function fmtClockNow() {
-  return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-}
-function fmtMMSS(sec) {
-  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-}
 function initials(name) {
-  return String(name || 'S').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'S';
+  const parts = String(name || 'SFH').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'SFH';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.queue) && Array.isArray(parsed.audience)) return parsed;
-    }
-  } catch (_) {}
-  return createDefaultState();
+function getPeerById(pid) {
+  return (ROOM.peers || []).find(p => p.peerId === pid) || null;
 }
 
-function saveState(broadcast = true) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE)); } catch (_) {}
-  if (broadcast && CHANNEL) {
-    try { CHANNEL.postMessage({ type: 'state', state: STATE }); } catch (_) {}
+function getMyPeer() {
+  return getPeerById(ME.peerId);
+}
+
+function isPeerMicAllowed(peer) {
+  if (!peer) return false;
+  if (peer.selfMuted) return false;
+  if (peer.role === 'host') return true;
+  if (peer.hostMuted) return false;
+  if (ROOM.mainVideoPeerId && peer.peerId === ROOM.mainVideoPeerId) return true;
+  return Boolean(ROOM.allAudienceMicsOpen);
+}
+
+function isHostUiActive() {
+  return ME.role === 'host' && superViewMode === 'host';
+}
+
+function sendWsMessage(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify(obj));
+    } catch (_err) {}
   }
-}
-
-if (CHANNEL) {
-  CHANNEL.onmessage = (ev) => {
-    if (ev.data && ev.data.type === 'state' && ev.data.state) {
-      STATE = ev.data.state;
-      renderAll();
-    }
-  };
-}
-
-function logEvent(msg) {
-  STATE.events = [{ ts: fmtClockNow(), msg }, ...(STATE.events || [])].slice(0, 45);
-}
-
-function ensureHostAtFirst() {
-  const hostName = String(STATE.host || '').trim().toUpperCase() || 'MANOJ TIKARIYA';
-  STATE.host = hostName;
-  const idx = STATE.queue.findIndex(q => q.name.toUpperCase() === hostName);
-  if (idx > 0) {
-    const [h] = STATE.queue.splice(idx, 1);
-    STATE.queue.unshift(h);
-  } else if (idx === -1) {
-    STATE.queue.unshift({
-      id: 'q_host_' + Date.now(),
-      name: hostName,
-      eligible: true,
-      camOn: true,
-      selfMuted: false,
-      hostMuted: false,
-      songs: { 1: '', 2: '', 3: '' },
-      stars: { 1: 0, 2: 0, 3: 0 },
-      joinedAt: fmtClockNow().slice(0, 5)
-    });
-  }
-}
-
-function getAllMembers() {
-  const map = new Map();
-  STATE.queue.forEach(q => {
-    if (!STATE.leftRoom[q.name]) map.set(q.name, { ...q, role: q.name === STATE.host ? 'Host' : 'Singer', inQueue: true });
-  });
-  STATE.audience.forEach(a => {
-    if (!STATE.leftRoom[a.name] && !map.has(a.name)) map.set(a.name, { ...a, role: 'Listener', inQueue: false });
-  });
-  return [...map.values()];
-}
-
-function findMemberRecord(name) {
-  const q = STATE.queue.find(x => x.name === name);
-  if (q) return q;
-  return STATE.audience.find(x => x.name === name) || null;
-}
-
-function getActiveSingerObj() {
-  return STATE.queue.find(q => q.name === STATE.activeSingerName && !STATE.leftRoom[q.name])
-    || STATE.queue.find(q => !STATE.leftRoom[q.name])
-    || null;
-}
-
-function isMemberMicLive(member) {
-  if (!member) return false;
-  if (member.name === STATE.host) return Boolean(STATE.hostMicOn);
-  const cur = getActiveSingerObj();
-  if (cur && member.name === cur.name) return !member.selfMuted && !member.hostMuted;
-  if (!STATE.allAudienceMicsOpen) return false; // Muted automatically during song
-  return !member.selfMuted && !member.hostMuted;
-}
-
-function getEligibleStarredSingers() {
-  return STATE.queue.filter(q => {
-    if (!q.eligible || STATE.leftRoom[q.name]) return false;
-    return Math.max(Number(q.stars[1] || 0), Number(q.stars[2] || 0), Number(q.stars[3] || 0)) > 0;
-  });
-}
-
-function pulseNotice(text, memberName = '') {
-  STATE.lastPulseMsg = text;
-  if (memberName) {
-    CLAP_GLOWS[memberName] = Date.now() + 2600;
-    setTimeout(() => {
-      if (CLAP_GLOWS[memberName] && CLAP_GLOWS[memberName] <= Date.now()) {
-        delete CLAP_GLOWS[memberName];
-        renderAll();
-      }
-    }, 2700);
-  }
-  setTimeout(() => {
-    if (STATE.lastPulseMsg === text) {
-      STATE.lastPulseMsg = '';
-      renderAll();
-    }
-  }, 3000);
 }
 
 // ============================================================================
-// SUPERADMIN & AUTHORIZED TESTER AUTH GATE (READ-ONLY)
+// READ-ONLY AUTH GATE (MANOJ TIKARIYA = HOST/SUPERADMIN, SUREKHA = PARTICIPANT)
 // ============================================================================
 onAuthStateChanged(fbAuth, async (user) => {
+  const gateRoot = document.getElementById('gate_root');
+  const appRoot = document.getElementById('app_root');
   const email = String((user && user.email) || '').trim().toLowerCase();
   const isSuper = Boolean(user && SUPERADMINS.includes(email));
-  let isAuthorizedTester = false;
-  let testerName = '';
 
-  if (user && !isSuper) {
+  let allowed = false;
+  let userName = '';
+  let userRole = 'participant';
+
+  if (isSuper) {
+    allowed = true;
+    userName = 'MANOJ TIKARIYA';
+    userRole = 'host';
+  } else if (user) {
     try {
       const uSnap = await getDoc(doc(fbDb, 'users', user.uid));
       if (uSnap.exists()) {
         const d = uSnap.data() || {};
         const sName = String(d.singer || '').trim().toUpperCase();
-        const uName = String(d.name || '').trim().toUpperCase();
-        if (d.status === 'approved' && (STAGE_TESTER_SINGERS.includes(sName) || STAGE_TESTER_SINGERS.includes(uName))) {
-          isAuthorizedTester = true;
-          testerName = STAGE_TESTER_SINGERS.includes(sName) ? sName : uName;
+        const dName = String(d.name || '').trim().toUpperCase();
+        if (d.status === 'approved' && (STAGE_TESTER_SINGERS.includes(sName) || STAGE_TESTER_SINGERS.includes(dName))) {
+          allowed = true;
+          userName = STAGE_TESTER_SINGERS.includes(sName) ? sName : dName;
+          userRole = 'participant';
         }
       }
     } catch (_e) {}
   }
 
-  const gateRoot = document.getElementById('gate_root');
-  const appRoot = document.getElementById('app_root');
-
-  if (isSuper || isAuthorizedTester) {
-    if (isAuthorizedTester && testerName) {
-      VIEWED_PARTICIPANT = testerName;
-    }
-    gateRoot.style.display = 'none';
-    appRoot.style.display = 'block';
-    ensureHostAtFirst();
-    refreshCameraList();
-    setViewMode(VIEW_MODE);
-    recalcBandwidth();
-  } else {
-    appRoot.style.display = 'none';
-    gateRoot.style.display = 'block';
+  if (!allowed) {
+    appRoot.classList.add('hidden');
+    gateRoot.classList.remove('hidden');
     gateRoot.innerHTML = `
       <div class="gate-card">
-        <h2 style="margin:0 0 8px;font-size:17px;color:var(--ac)">Authorized Access Only</h2>
-        <p class="m" style="margin:0 0 12px">
-          The Live Stage Simulator is restricted to the Superadmin and authorized Stage testers so live Sing From Home sessions are never disturbed.
-          ${user ? `<br>Currently signed in as <b>${e(email)}</b>.` : '<br>Please sign in with an authorized account in the main app first.'}
+        <h2 style="margin:0 0 8px;font-size:17px;color:var(--ac)">Authorized Stage Access Only</h2>
+        <p class="m" style="margin:0 0 14px">
+          Live Stage is restricted to Superadmin and authorized Stage testers so live Sing From Home sessions are never disturbed.
+          ${user ? `<br>Currently signed in as <b>${e(email)}</b>.` : '<br>Please sign in from Sing From Home first.'}
         </p>
         <button class="pri" onclick="location.href='index.html'">← Return to Sing From Home</button>
       </div>
     `;
+    return;
   }
+
+  ME.uid = user.uid;
+  ME.name = userName;
+  ME.role = userRole;
+  ME.isSuper = isSuper;
+  ME.camOn = true;
+  ME.selfMuted = false;
+
+  gateRoot.classList.add('hidden');
+  appRoot.classList.remove('hidden');
+
+  const rolePill = document.getElementById('role_pill');
+  rolePill.textContent = ME.role === 'host' ? `${ME.name} · Host` : ME.name;
+  rolePill.classList.remove('hidden');
+
+  if (ME.isSuper) {
+    document.getElementById('super_view_switch').classList.remove('hidden');
+  }
+
+  applyLayoutRole();
+  await startLocalCameraAndMic(true);
+  await refreshCameraList();
+  connectStageSocket();
 });
 
 // ============================================================================
-// VIEW MODES & MAIN RENDER
+// WEBSOCKET CONNECTION & AUTHORITATIVE STATE SYNC (/ws/stage)
 // ============================================================================
-window.setViewMode = (mode) => {
-  VIEW_MODE = mode;
-  ['split', 'host', 'participant'].forEach(m => {
-    const btn = document.getElementById('mode_' + m);
-    if (btn) btn.classList.toggle('active-mode', m === mode);
-  });
-  const ws = document.getElementById('workspace');
-  const hCol = document.getElementById('host_col');
-  const pCol = document.getElementById('participant_col');
-
-  if (mode === 'split') {
-    ws.className = 'workspace-split';
-    hCol.style.display = '';
-    pCol.style.display = '';
-  } else if (mode === 'host') {
-    ws.className = 'workspace-single';
-    hCol.style.display = '';
-    pCol.style.display = 'none';
-  } else {
-    ws.className = 'workspace-participant';
-    hCol.style.display = 'none';
-    pCol.style.display = '';
-  }
-  renderAll();
-};
-
-window.setViewedParticipant = (name) => {
-  VIEWED_PARTICIPANT = name;
-  renderParticipantView();
-};
-
-function renderActiveStripHTML(members, curSingerName, clickableToView = true) {
-  // Active Camera Strip shows ONLY camera-ON members (excluding main stage singer so they aren't duplicated)
-  const camOnList = members.filter(m => m.camOn && m.name !== curSingerName);
-  if (!camOnList.length) {
-    return '<div class="m" style="padding:4px 2px">No audience cameras currently on.</div>';
-  }
-  const now = Date.now();
-  return camOnList.map(m => {
-    const isHost = m.name === STATE.host;
-    const isGlow = Boolean(CLAP_GLOWS[m.name] && CLAP_GLOWS[m.name] > now);
-    const micLive = isMemberMicLive(m);
-    const safeName = e(m.name).replace(/'/g, "\\'");
-    return `
-      <div class="cam-tile ${isHost ? 'host-tile' : ''} ${isGlow ? 'clap-glow' : ''} ${micLive ? 'speaking' : ''}" ${clickableToView ? `onclick="inspectAsParticipant('${safeName}')" title="Switch Participant View to ${e(m.name)}"` : ''}>
-        <div class="cam-feed">
-          <div class="cam-face">${initials(m.name)}</div>
-        </div>
-        <div class="cam-meta">
-          <span class="cam-name">${isHost ? 'Host · ' : ''}${e(m.name.split(' ')[0])}</span>
-          <span class="${micLive ? 'dot-mic-on' : 'dot-mic-off'}" title="${micLive ? 'Mic On' : 'Muted'}"></span>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function renderThumbnailsHTML(members, curSingerName, clickableToView = true) {
-  const camOffList = members.filter(m => !m.camOn && m.name !== curSingerName);
-  if (!camOffList.length) {
-    return '<span class="m">Everyone currently has camera ON.</span>';
-  }
-  const now = Date.now();
-  return camOffList.map(m => {
-    const isGlow = Boolean(CLAP_GLOWS[m.name] && CLAP_GLOWS[m.name] > now);
-    const micLive = isMemberMicLive(m);
-    const safeName = e(m.name).replace(/'/g, "\\'");
-    return `
-      <span class="tn-chip ${isGlow ? 'clap-glow' : ''} ${micLive ? 'speaking' : ''}" ${clickableToView ? `onclick="inspectAsParticipant('${safeName}')" title="Switch Participant View to ${e(m.name)}"` : ''}>
-        <span class="tn-av">${initials(m.name)}</span>
-        <span>${e(m.name)}</span>
-        <span class="${micLive ? 'dot-mic-on' : 'dot-mic-off'}"></span>
-      </span>
-    `;
-  }).join('');
-}
-
-function renderAll() {
-  const cur = getActiveSingerObj();
-  const rnd = STATE.round;
-  const members = getAllMembers();
-  const curName = cur ? cur.name : '';
-  const curSong = cur ? ((cur.songs && cur.songs[rnd]) || 'Waiting for song...') : 'No singer on stage';
-
-  // Theme & Host inputs
-  const thInp = document.getElementById('inp_theme');
-  if (thInp && document.activeElement !== thInp) thInp.value = STATE.theme || '';
-  const hoInp = document.getElementById('inp_host');
-  if (hoInp && document.activeElement !== hoInp) hoInp.value = STATE.host || 'MANOJ TIKARIYA';
-
-  // Round & Session Clock
-  [1, 2, 3].forEach(r => {
-    const b = document.getElementById('rnd_' + r);
-    if (b) b.className = STATE.round === r ? 'on' : '';
-  });
-  const clkBadge = document.getElementById('sim_clock_badge');
-  clkBadge.textContent = `${STATE.sessionRunning ? 'LIVE SESSION' : 'Session Ready'} · ${fmtMMSS(STATE.sessionSeconds)}`;
-  clkBadge.className = `badge ${STATE.sessionRunning ? 'badge-live' : 'badge-warn'}`;
-  const btnSess = document.getElementById('btn_session_toggle');
-  btnSess.textContent = STATE.sessionRunning ? 'Pause Session' : (STATE.sessionSeconds > 0 ? 'Resume Session' : 'Start Session');
-  btnSess.className = STATE.sessionRunning ? 'warn' : 'pri';
-
-  // Host Mic & Gap Between Songs All-Mics Toggle
-  const btnHostMic = document.getElementById('btn_host_mic');
-  btnHostMic.textContent = STATE.hostMicOn ? 'Host Mic: LIVE (Always On)' : 'Host Mic: Muted';
-  btnHostMic.className = STATE.hostMicOn ? 'on' : 'danger';
-
-  const btnGap = document.getElementById('btn_gap_mics');
-  btnGap.textContent = STATE.allAudienceMicsOpen ? 'Mute All Audience (Back to Song)' : 'Open All Mics (Gap Between Songs)';
-  btnGap.className = STATE.allAudienceMicsOpen ? 'warn' : 'pri';
-
-  const micModeBadge = document.getElementById('room_mic_mode_badge');
-  micModeBadge.textContent = STATE.allAudienceMicsOpen ? 'Gap Mode: All Audience Mics Open' : 'Song Mode: Audience Muted';
-  micModeBadge.className = `badge ${STATE.allAudienceMicsOpen ? 'badge-ok' : 'badge-info'}`;
-
-  // Clear Stage Placeholder & Info Bar Below Stage
-  document.getElementById('stage_avatar').textContent = cur ? initials(cur.name) : 'SFH';
-  document.getElementById('stage_singer_name').textContent = curName || 'Waiting for Singer';
-  document.getElementById('stage_song_title').textContent = curSong;
-
-  document.getElementById('info_onstage_lbl').textContent = `ON STAGE: ${curName || '—'}`;
-  document.getElementById('info_song_lbl').textContent = curSong;
-  document.getElementById('info_round_lbl').textContent = `Round ${rnd}`;
-  document.getElementById('info_room_count').textContent = `${members.length} in room`;
-
-  const pulseEl = document.getElementById('info_pulse_badge');
-  if (STATE.lastPulseMsg) {
-    pulseEl.style.display = 'inline-flex';
-    pulseEl.textContent = STATE.lastPulseMsg;
-  } else {
-    pulseEl.style.display = 'none';
-  }
-
-  // Recording badge & buttons
-  const isRec = Boolean(mediaRecorder && mediaRecorder.state === 'recording');
-  const recBadge = document.getElementById('rec_status_badge');
-  recBadge.style.display = isRec ? 'inline-flex' : 'none';
-  if (isRec) recBadge.innerHTML = `<span class="rec-dot"></span> REC ${fmtMMSS(recSeconds)} (${recMode === 'audio' ? 'Audio' : 'Video'})`;
-
-  const btnRecVid = document.getElementById('btn_rec_host');
-  btnRecVid.textContent = isRec && recMode === 'video' ? `Stop & Save (${fmtMMSS(recSeconds)})` : 'Record Song (Local Video)';
-  btnRecVid.className = isRec && recMode === 'video' ? 'danger' : 'soft';
-
-  const btnRecAud = document.getElementById('btn_rec_audio');
-  btnRecAud.textContent = isRec && recMode === 'audio' ? `Stop & Save (${fmtMMSS(recSeconds)})` : 'Record Audio Only';
-  btnRecAud.className = isRec && recMode === 'audio' ? 'danger' : 'soft';
-
-  const btnTone = document.getElementById('btn_synth_tone');
-  btnTone.textContent = backingPlaying ? 'Stop Stage Audio' : 'Test Stage Audio';
-  btnTone.className = backingPlaying ? 'danger' : '';
-
-  // Twitch-style Active-Camera Strip & Thumbnails on Host Side
-  const camOnCount = members.filter(m => m.camOn && m.name !== curName).length;
-  const tnCount = members.filter(m => !m.camOn && m.name !== curName).length;
-  document.getElementById('host_cam_on_count').textContent = camOnCount;
-  document.getElementById('host_tn_count').textContent = tnCount;
-  document.getElementById('host_cam_strip').innerHTML = renderActiveStripHTML(members, curName, true);
-  document.getElementById('host_tn_grid').innerHTML = renderThumbnailsHTML(members, curName, true);
-
-  // Audio Reactions Soundboard
-  document.getElementById('sfx_grid').innerHTML = SFX_ITEMS.map(it => `
-    <button class="sfx-btn ${sfxCurrentId === it.id ? 'playing' : ''}" onclick="playSfx('${it.id}')">${e(it.label)}</button>
-  `).join('') + `<button class="danger" style="font-size:11.5px;padding:4px 9px" onclick="stopSfx()">Stop</button>`;
-
-  // Saved local recordings card
-  const recCard = document.getElementById('recordings_card');
-  if (SAVED_RECORDINGS.length) {
-    recCard.style.display = '';
-    document.getElementById('recordings_list').innerHTML = SAVED_RECORDINGS.map((r, i) => `
-      <div class="row" style="justify-content:space-between;padding:7px 9px;border:1px solid var(--bd);border-radius:8px;background:var(--bg)">
-        <div>
-          <b style="font-size:12.5px">${e(r.fileName)}</b>
-          <div class="m" style="font-size:11px">${e(r.singer)} · ${r.duration} · ${r.sizeLabel} · Saved locally</div>
-        </div>
-        <div class="row">
-          <a href="${r.url}" download="${e(r.fileName)}" style="text-decoration:none"><button class="pri" style="padding:3px 9px;font-size:11.5px">Download Again</button></a>
-          <button style="padding:3px 9px;font-size:11.5px" onclick="previewSavedRecording(${i})">Play</button>
-        </div>
-      </div>
-    `).join('');
-  } else {
-    recCard.style.display = 'none';
-  }
-
-  // Singing Queue
-  document.getElementById('queue_count_lbl').textContent = STATE.queue.length;
-  document.getElementById('queue_list').innerHTML = STATE.queue.map((q, idx) => {
-    const isOnStage = cur && q.name === cur.name;
-    const curStars = Number((q.stars && q.stars[rnd]) || 0);
-    const qSong = (q.songs && q.songs[rnd]) || '';
-    const isHostRow = idx === 0 && q.name === STATE.host;
-    const micLive = isMemberMicLive(q);
-    const safeName = e(q.name).replace(/'/g, "\\'");
-    return `
-      <div class="q-row ${isOnStage ? 'onstage' : ''}">
-        <div class="row" style="justify-content:space-between">
-          <div class="row" style="gap:5px">
-            <b>#${idx + 1} ${e(q.name)}</b>
-            ${isHostRow ? '<span class="badge badge-info">Host #1</span>' : ''}
-            ${isOnStage ? '<span class="badge badge-ok">ON STAGE</span>' : ''}
-            <button style="padding:2px 6px;font-size:10.5px;border-color:${q.eligible ? '#15803d' : '#b45309'};color:${q.eligible ? '#15803d' : '#b45309'}" onclick="toggleEligibility('${q.id}')">
-              ${q.eligible ? 'On-Time' : 'Late'}
-            </button>
-            <button style="padding:2px 6px;font-size:10.5px;${q.camOn ? 'background:#dcfce7;border-color:#15803d;color:#15803d' : ''}" onclick="hostToggleMemberCam('${safeName}')" title="Toggle Camera ON/OFF">
-              Cam: ${q.camOn ? 'ON' : 'OFF'}
-            </button>
-            ${!isHostRow ? `<button style="padding:2px 6px;font-size:10.5px;${micLive ? 'background:#dcfce7;border-color:#15803d;color:#15803d' : ''}" onclick="hostToggleMemberMute('${safeName}')" title="Mute / Unmute this participant">
-              Mic: ${micLive ? 'ON' : 'Muted'}
-            </button>` : ''}
-          </div>
-          <div class="row" style="gap:4px">
-            ${isOnStage
-              ? '<span style="font-size:11px;font-weight:800;color:#15803d">LIVE</span>'
-              : `<button class="soft" style="padding:3px 8px;font-size:11px" onclick="putOnStage('${q.id}')">Put On Stage</button>`}
-            <button style="padding:3px 7px;font-size:11px" onclick="inspectAsParticipant('${safeName}')">View As</button>
-            ${!isHostRow ? `<button style="padding:3px 7px;font-size:11px;color:#dc2626;border-color:#fca5a5" onclick="removeSinger('${q.id}')">✕</button>` : ''}
-          </div>
-        </div>
-        <div class="row" style="justify-content:space-between">
-          <input value="${e(qSong)}" placeholder="Round ${rnd} song title..." onchange="updateSingerSong('${q.id}', this.value)" style="flex:1;min-width:150px;font-size:12px;padding:4px 7px;text-transform:uppercase">
-          <div class="row" style="gap:3px">
-            <span class="m" style="font-size:11px">R${rnd}:</span>
-            ${[1, 2, 3, 4, 5].map(st => `
-              <button class="star-btn ${st <= curStars ? 'lit' : ''}" onclick="setSingerStars('${q.id}', ${st})">★</button>
-            `).join('')}
-            ${curStars > 0 ? `<button style="padding:2px 5px;font-size:10.5px" onclick="setSingerStars('${q.id}', 0)">0</button>` : ''}
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  // SOTD Tally
-  const sv = STATE.sotdVote;
-  const sotdBadge = document.getElementById('sotd_timer_lbl');
-  sotdBadge.textContent = sv.active ? `LIVE · ${sv.remaining}s left` : (Object.keys(sv.ballots || {}).length ? 'Vote Closed' : 'Idle');
-  sotdBadge.className = `badge ${sv.active ? 'badge-live' : 'badge-warn'}`;
-  document.getElementById('btn_sotd_stop').disabled = !sv.active;
-
-  const cands = sv.active || (sv.candidates && sv.candidates.length) ? sv.candidates : getEligibleStarredSingers().map(x => x.name);
-  const counts = {};
-  cands.forEach(c => { counts[c] = 0; });
-  Object.values(sv.ballots || {}).forEach(pick => { if (counts[pick] !== undefined) counts[pick]++; });
-  const totalBallots = Object.values(counts).reduce((a, b) => a + b, 0);
-
-  document.getElementById('host_sotd_tally').innerHTML = cands.length ? `
-    <div class="m" style="margin-bottom:5px">Total Ballots: <b>${totalBallots}</b>${STATE.declaredSotd.length ? ` · Declared SOTD: <b style="color:#15803d">${e(STATE.declaredSotd.join(', '))}</b>` : ''}</div>
-    ${cands.map(c => {
-      const v = counts[c] || 0;
-      const pct = totalBallots ? Math.round((v / totalBallots) * 100) : 0;
-      return `<div style="margin-bottom:5px">
-        <div class="row" style="justify-content:space-between;font-size:12px"><b>${e(c)}</b><span><b>${v}</b> (${pct}%)</span></div>
-        <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-      </div>`;
-    }).join('')}
-  ` : '<div class="m">Assign stars (★1–★5) to eligible On-Time singers above to include them in the 1-Min SOTD Vote Meter.</div>';
-
-  // SOTM Finalist & Summary
-  const selFin = document.getElementById('sotm_finalist_sel');
-  const prevFin = selFin.value;
-  const finNames = STATE.queue.map(q => q.name);
-  selFin.innerHTML = finNames.map(n => `<option value="${e(n)}">${e(n)}</option>`).join('');
-  if (prevFin && finNames.includes(prevFin)) selFin.value = prevFin;
-
-  const mv = STATE.sotmVote;
-  const sotmBadge = document.getElementById('sotm_timer_lbl');
-  sotmBadge.textContent = mv.active ? `LIVE · ${mv.finalist} (R${mv.round}) · ${mv.remaining}s` : 'Idle';
-  sotmBadge.className = `badge ${mv.active ? 'badge-live' : 'badge-info'}`;
-
-  const sotmKeys = Object.keys(mv.ballots || {});
-  document.getElementById('host_sotm_summary').innerHTML = sotmKeys.length ? sotmKeys.map(k => {
-    const [finName, rndTag] = k.split('__');
-    const vals = Object.values(mv.ballots[k] || {}).map(Number).filter(n => n > 0);
-    const avg = vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : '0.00';
-    return `<div class="row" style="justify-content:space-between;padding:4px 8px;border:1px solid var(--bd);border-radius:7px;background:var(--bg);margin-top:4px;font-size:12px">
-      <span><b>${e(finName)}</b> <span class="badge badge-info">${e(rndTag || 'R1')}</span></span>
-      <span><b>${avg} ★</b> avg (${vals.length} ballot${vals.length === 1 ? '' : 's'})</span>
-    </div>`;
-  }).join('') : '<div class="m">Pick a finalist and Round 1, 2, or 3 above to test 30s blind audience voting.</div>';
-
-  // Audience management tiles
-  document.getElementById('aud_count').textContent = STATE.audience.length;
-  document.getElementById('aud_manage_list').innerHTML = STATE.audience.map(a => {
-    const safeName = e(a.name).replace(/'/g, "\\'");
-    const micLive = isMemberMicLive(a);
-    return `
-      <div style="border:1px solid var(--bd);border-radius:7px;padding:6px 8px;background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:11.5px">
-        <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer" onclick="inspectAsParticipant('${safeName}')" title="Switch Participant View">${e(a.name)}</span>
-        <div class="row" style="gap:3px;flex-wrap:nowrap">
-          <button style="padding:2px 6px;font-size:10.5px;${a.camOn ? 'background:#dcfce7;border-color:#15803d;color:#15803d' : ''}" onclick="hostToggleMemberCam('${safeName}')">${a.camOn ? 'Cam ON' : 'TN'}</button>
-          <button style="padding:2px 6px;font-size:10.5px;${micLive ? 'background:#dcfce7;border-color:#15803d;color:#15803d' : ''}" onclick="hostToggleMemberMute('${safeName}')">${micLive ? 'Mic ON' : 'Muted'}</button>
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  // Participant View Dropdown
-  const allNames = [...new Set([...STATE.queue.map(q => q.name), ...STATE.audience.map(a => a.name)])];
-  if (!allNames.includes(VIEWED_PARTICIPANT)) VIEWED_PARTICIPANT = allNames[1] || allNames[0] || 'TEST PARTICIPANT';
-  document.getElementById('sel_view_participant').innerHTML = allNames.map(n => {
-    const inQ = STATE.queue.some(q => q.name === n);
-    return `<option value="${e(n)}"${n === VIEWED_PARTICIPANT ? ' selected' : ''}>${e(n)} (${inQ ? 'Singer' : 'Audience'})</option>`;
-  }).join('');
-
-  // Event Log
-  document.getElementById('event_log').innerHTML = (STATE.events || []).map(ev =>
-    `<div><span style="color:#93c5fd">[${e(ev.ts)}]</span> ${e(ev.msg)}</div>`
-  ).join('');
-
-  renderParticipantView();
-  syncVideoUI();
-}
-
-// ============================================================================
-// MINIMAL, NON-TECHNICAL PARTICIPANT VIEW (CLEAR VIDEO + STRIP + TN + 4 BUTTONS)
-// ============================================================================
-function renderParticipantView() {
-  const me = VIEWED_PARTICIPANT;
-  const members = getAllMembers();
-  const meRec = findMemberRecord(me);
-  const cur = getActiveSingerObj();
-  const curName = cur ? cur.name : '';
-  const rnd = STATE.round;
-  const curSong = cur ? ((cur.songs && cur.songs[rnd]) || 'Preparing song...') : 'Waiting for Host...';
-  const hasLeft = Boolean(STATE.leftRoom[me]);
-  const amIOnStage = Boolean(!hasLeft && cur && cur.name === me);
-  const amIHost = me === STATE.host;
-  const myCamOn = Boolean(meRec && meRec.camOn);
-  const myMicLive = !hasLeft && isMemberMicLive(meRec);
-  const lockedByHostSong = !amIOnStage && !amIHost && !STATE.allAudienceMicsOpen;
-
-  if (hasLeft) {
-    document.getElementById('participant_view_body').innerHTML = `
-      <div class="c" style="text-align:center;padding:24px 14px">
-        <b style="font-size:15px;color:var(--ac)">You left the Stage</b>
-        <p class="m" style="margin:6px 0 14px">Tap below to rejoin the live session with your camera on.</p>
-        <button class="pri" onclick="participantRejoinRoom()">Rejoin Stage</button>
-      </div>
-    `;
-    return;
-  }
-
-  const sv = STATE.sotdVote;
-  const mv = STATE.sotmVote;
-  const mySotdPick = (sv.ballots && sv.ballots[me]) || '';
-  const isRec = Boolean(mediaRecorder && mediaRecorder.state === 'recording');
-  const camOnCount = members.filter(m => m.camOn && m.name !== curName).length;
-  const tnCount = members.filter(m => !m.camOn && m.name !== curName).length;
-
-  let h = '';
-
-  // Declared SOTD Banner
-  if (STATE.declaredSotd && STATE.declaredSotd.length) {
-    h += `
-      <div class="c" style="border-left:4px solid #15803d;background:#f0fdf4;padding:8px 11px;margin-bottom:8px">
-        <div style="font-size:11px;font-weight:800;color:#15803d">SINGER OF THE DAY</div>
-        <div style="font-size:15.5px;font-weight:800;color:var(--ac);margin-top:1px">★ ${e(STATE.declaredSotd.join(', '))}</div>
-      </div>
-    `;
-  }
-
-  // 1. CLEAR MAIN STAGE CAMERA (ZERO OVERLAYS BLOCKING THE FACE)
-  h += `
-    <div class="c" style="padding:8px;margin-bottom:8px">
-      <div class="p-cam-frame ${frameMode === 'portrait' ? 'portrait-box' : ''}" id="p_cam_frame">
-        <video id="p_stage_video" autoplay playsinline muted class="${mirrorVideo ? 'mirrored' : ''} ${frameMode === 'fill' ? 'fit-cover' : ''}"></video>
-        <div id="p_stage_placeholder" style="text-align:center;padding:16px;display:${localStream ? 'none' : 'block'}">
-          <div class="stage-avatar" style="width:56px;height:56px;font-size:21px;margin-bottom:6px">${cur ? initials(cur.name) : 'SFH'}</div>
-          <div style="font-weight:800;font-size:14.5px">${cur ? e(cur.name) : 'Waiting for Singer'}</div>
-          <div style="font-size:12px;color:#cbd5e1;margin-top:2px">${e(curSong)}</div>
-        </div>
-      </div>
-
-      <!-- SLIM BAR BELOW VIDEO (NAME, SONG, HOST STATUS, GENTLE CLAP PULSE) -->
-      <div class="stage-info-strip" style="margin-top:7px;padding:6px 9px">
-        <div style="min-width:0">
-          <div style="font-weight:800;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-            ${cur ? e(cur.name) : 'Waiting'} · <span style="font-weight:600;color:var(--mut)">${e(curSong)}</span>
-          </div>
-          <div class="m" style="font-size:11px">
-            Theme: ${e(STATE.theme || '—')} · Host: ${e(STATE.host || 'MANOJ TIKARIYA')}${STATE.hostMicOn ? ' (Mic On)' : ''}
-          </div>
-        </div>
-        ${STATE.lastPulseMsg ? `<span class="badge badge-warn">${e(STATE.lastPulseMsg)}</span>` : `<span class="badge ${amIOnStage ? 'badge-ok' : 'badge-info'}">${amIOnStage ? 'Your Turn' : `Round ${rnd}`}</span>`}
-      </div>
-
-      <!-- ACTIVE-CAMERA STRIP (ONLY MEMBERS WITH CAMERA ON, TWITCH-STYLE) -->
-      <div style="margin-top:8px">
-        <div class="row" style="justify-content:space-between;margin-bottom:4px">
-          <span class="m" style="font-weight:700;color:var(--fg);font-size:11.5px">Live Audience (${camOnCount})</span>
-          <span class="m" style="font-size:10.5px">${STATE.allAudienceMicsOpen ? 'Open Mic Break' : 'Enjoying the song'}</span>
-        </div>
-        <div class="cam-strip">${renderActiveStripHTML(members, curName, false)}</div>
-      </div>
-
-      <!-- CAMERA-OFF THUMBNAILS (TN) -->
-      ${tnCount > 0 ? `
-        <div style="margin-top:7px;padding-top:6px;border-top:1px solid var(--bd)">
-          <div class="m" style="font-size:11px;margin-bottom:4px">Also listening (${tnCount})</div>
-          <div class="tn-grid" style="margin-top:0">${renderThumbnailsHTML(members, curName, false)}</div>
-        </div>
-      ` : ''}
-
-      <!-- MINIMAL 4 ESSENTIAL PARTICIPANT CONTROLS (ZERO TECHNICAL TERMS) -->
-      <div class="p-controls">
-        <button class="p-ctrl-btn ${myMicLive ? 'on' : ''}" onclick="participantToggleMic()">
-          <span>${myMicLive ? 'Mic On' : 'Muted'}</span>
-          <span style="font-size:10px;opacity:.85">${lockedByHostSong ? 'During Song' : (myMicLive ? 'Tap to Mute' : 'Tap to Speak')}</span>
-        </button>
-        <button class="p-ctrl-btn ${myCamOn ? 'pri' : ''}" onclick="participantToggleCam()">
-          <span>${myCamOn ? 'Video On' : 'Video Off'}</span>
-          <span style="font-size:10px;opacity:.85">${myCamOn ? 'In Strip' : 'Thumbnail'}</span>
-        </button>
-        <button class="p-ctrl-btn soft" onclick="participantClap()">
-          <span>Clap</span>
-          <span style="font-size:10px;opacity:.85">Wah!</span>
-        </button>
-        <button class="p-ctrl-btn danger" onclick="participantLeaveRoom()">
-          <span>Leave</span>
-          <span style="font-size:10px;opacity:.85">Exit Room</span>
-        </button>
-      </div>
-
-      <!-- SIMPLE FLIP CAMERA & LOCAL RECORD MY SONG (ONLY WHEN RELEVANT) -->
-      <div class="row" style="justify-content:space-between;margin-top:7px">
-        ${myCamOn ? `<button style="padding:4px 9px;font-size:11.5px" onclick="flipCamera()">Flip Camera</button>` : '<span></span>'}
-        ${amIOnStage ? `
-          <button class="${isRec ? 'danger' : 'soft'}" style="padding:4px 10px;font-size:11.5px" onclick="toggleSongRecording('video')">
-            ${isRec ? `Stop &amp; Save Song (${fmtMMSS(recSeconds)})` : 'Record My Song (Saves to Device)'}
-          </button>
-        ` : (!STATE.queue.some(q => q.name === me) ? `<button class="pri" style="padding:4px 10px;font-size:11.5px" onclick="participantJoinQueue()">Join Singing List</button>` : '')}
-      </div>
-    </div>
-  `;
-
-  // 2. 1-MIN SOTD LIVE VOTE CARD (CLEAN SINGERS LIST ONLY)
-  if (sv.active && sv.candidates && sv.candidates.length) {
-    h += `
-      <div class="c" style="border-left:4px solid #b45309;background:#fffbeb;padding:10px 11px;margin-bottom:8px">
-        <div class="row" style="justify-content:space-between">
-          <b style="color:#b45309;font-size:13px">LIVE 1 MIN SOTD VOTE</b>
-          <span class="badge badge-live">${sv.remaining}s left</span>
-        </div>
-        <div class="vote-list">
-          ${sv.candidates.map(c => {
-            const picked = mySotdPick === c;
-            return `<button class="vote-btn ${picked ? 'picked' : ''}" onclick="participantCastSotdVote('${e(c).replace(/'/g, "\\'")}')">
-              <span>${e(c)}</span>
-              <span style="font-size:11.5px">${picked ? '✓ Voted' : 'Vote'}</span>
-            </button>`;
-          }).join('')}
-        </div>
-      </div>
-    `;
-  }
-
-  // 3. 30s SOTM BLIND VOTE CARD (ROUND 1 / 2 / 3)
-  if (mv.active && mv.finalist) {
-    const key = `${mv.finalist}__R${mv.round}`;
-    const myRating = Number((mv.ballots && mv.ballots[key] && mv.ballots[key][me]) || 0);
-    h += `
-      <div class="c" style="border-left:4px solid #6d28d9;background:#f5f3ff;padding:10px 11px;margin-bottom:8px">
-        <div class="row" style="justify-content:space-between">
-          <b style="color:#6d28d9;font-size:12.5px">SOTM 30s VOTE · ROUND ${mv.round}</b>
-          <span class="badge badge-live">${mv.remaining}s</span>
-        </div>
-        <div style="font-weight:800;font-size:14px;margin:4px 0">${e(mv.finalist)}</div>
-        <div class="row" style="gap:5px;margin-top:6px">
-          ${[1, 2, 3, 4, 5].map(st => `
-            <button class="${myRating === st ? 'pri' : ''}" style="flex:1;padding:6px 4px;font-size:12.5px" onclick="participantCastSotmVote(${st})">${st} ★</button>
-          `).join('')}
-        </div>
-        ${myRating ? `<div class="m" style="color:#15803d;font-weight:700;margin-top:5px">✓ Round ${mv.round} rating (${myRating} ★) saved</div>` : ''}
-      </div>
-    `;
-  }
-
-  // 4. SINGING ORDER LIST
-  h += `
-    <div class="c" style="padding:9px 11px;margin-bottom:0">
-      <b style="font-size:12.5px">Singing Order (Round ${rnd})</b>
-      <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">
-        ${STATE.queue.map((q, i) => {
-          const isCur = cur && q.name === cur.name;
-          const isMe = q.name === me;
-          const sTitle = (q.songs && q.songs[rnd]) || 'Waiting...';
-          return `<div class="row" style="justify-content:space-between;padding:5px 7px;border-radius:7px;border:1px solid ${isCur ? '#15803d' : (isMe ? 'var(--ac)' : 'var(--bd)')};background:${isCur ? '#f0fdf4' : (isMe ? 'var(--ac-light)' : 'var(--bg)')};font-size:12px">
-            <div style="min-width:0">
-              <b>${i + 1}. ${e(q.name)}</b>${isMe ? ' <span class="m">(You)</span>' : ''}
-              <div class="m" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(sTitle)}</div>
-            </div>
-            ${isCur ? '<span class="badge badge-ok">SINGING</span>' : ''}
-          </div>`;
-        }).join('')}
-      </div>
-    </div>
-  `;
-
-  document.getElementById('participant_view_body').innerHTML = h;
-  syncVideoUI();
-}
-
-// ============================================================================
-// HOST SESSION, MIC GAP, AND QUEUE ACTIONS
-// ============================================================================
-window.toggleSessionTimer = () => {
-  STATE.sessionRunning = !STATE.sessionRunning;
-  if (STATE.sessionRunning) {
-    logEvent('Session timer started.');
-    if (sessionTimerId) clearInterval(sessionTimerId);
-    sessionTimerId = setInterval(() => {
-      if (!STATE.sessionRunning) return;
-      STATE.sessionSeconds++;
-      const b = document.getElementById('sim_clock_badge');
-      if (b) b.textContent = `LIVE SESSION · ${fmtMMSS(STATE.sessionSeconds)}`;
-    }, 1000);
-  } else {
-    logEvent('Session timer paused.');
-    if (sessionTimerId) { clearInterval(sessionTimerId); sessionTimerId = null; }
-  }
-  saveState();
-  renderAll();
-};
-
-window.setRound = (r) => {
-  STATE.round = r;
-  logEvent(`Switched to Round ${r}.`);
-  saveState();
-  renderAll();
-};
-
-window.setThemeHost = (field, val) => {
-  if (field === 'theme') STATE.theme = String(val || '').trim();
-  else if (field === 'host') {
-    STATE.host = String(val || '').trim().toUpperCase() || 'MANOJ TIKARIYA';
-    ensureHostAtFirst();
-  }
-  saveState();
-  renderAll();
-};
-
-window.toggleHostMic = () => {
-  STATE.hostMicOn = !STATE.hostMicOn;
-  logEvent(`Host microphone: ${STATE.hostMicOn ? 'LIVE (always ready)' : 'Muted'}.`);
-  saveState();
-  renderAll();
-};
-
-window.toggleAllAudienceMics = () => {
-  STATE.allAudienceMicsOpen = !STATE.allAudienceMicsOpen;
-  if (STATE.allAudienceMicsOpen) {
-    // Clear temporary host mutes so open break feels lively (respecting individual selfMuted)
-    STATE.queue.forEach(q => { q.hostMuted = false; });
-    STATE.audience.forEach(a => { a.hostMuted = false; });
-    pulseNotice('All Mics Open (Break Between Songs)');
-    logEvent('Host opened ALL audience mics for the gap between songs.');
-  } else {
-    pulseNotice('Audience Muted (Song Starting)');
-    logEvent('Host muted all audience mics (Host + On-Stage Singer remain active).');
-  }
-  saveState();
-  renderAll();
-};
-
-window.hostToggleMemberCam = (name) => {
-  const m = findMemberRecord(name);
-  if (!m) return;
-  m.camOn = !m.camOn;
-  logEvent(`${name} camera turned ${m.camOn ? 'ON (moved to Active-Camera Strip)' : 'OFF (moved to Thumbnails)'}.`);
-  saveState();
-  renderAll();
-};
-
-window.hostToggleMemberMute = (name) => {
-  const m = findMemberRecord(name);
-  if (!m) return;
-  m.hostMuted = !m.hostMuted;
-  logEvent(`Host ${m.hostMuted ? 'muted' : 'unmuted'} ${name}.`);
-  saveState();
-  renderAll();
-};
-
-function autoStopRecordingOnHandoff() {
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    logEvent('Auto-stopping & saving previous singer local recording on handoff.');
-    stopSongRecording();
-  }
-}
-
-window.putOnStage = (id) => {
-  const q = STATE.queue.find(x => x.id === id);
-  if (!q) return;
-  autoStopRecordingOnHandoff();
-  STATE.activeSingerName = q.name;
-  STATE.allAudienceMicsOpen = false; // Auto-mute audience as new singer begins
-  q.hostMuted = false;
-  q.selfMuted = false;
-  pulseNotice(`Now Singing: ${q.name}`);
-  logEvent(`Put ${q.name} ON STAGE (audience auto-muted; singer mic live).`);
-  saveState();
-  renderAll();
-};
-
-window.nextSingerOnStage = () => {
-  if (!STATE.queue.length) return;
-  autoStopRecordingOnHandoff();
-  const idx = STATE.queue.findIndex(q => q.name === STATE.activeSingerName);
-  const next = STATE.queue[(idx + 1) % STATE.queue.length];
-  STATE.activeSingerName = next.name;
-  STATE.allAudienceMicsOpen = false;
-  next.hostMuted = false;
-  next.selfMuted = false;
-  pulseNotice(`Next On Stage: ${next.name}`);
-  logEvent(`Handoff -> ${next.name} is ON STAGE (audience auto-muted).`);
-  saveState();
-  renderAll();
-};
-
-window.toggleEligibility = (id) => {
-  const q = STATE.queue.find(x => x.id === id);
-  if (!q) return;
-  q.eligible = !q.eligible;
-  logEvent(`${q.name} marked ${q.eligible ? 'On-Time' : 'Late'}.`);
-  saveState();
-  renderAll();
-};
-
-window.updateSingerSong = (id, val) => {
-  const q = STATE.queue.find(x => x.id === id);
-  if (!q) return;
-  if (!q.songs) q.songs = { 1: '', 2: '', 3: '' };
-  q.songs[STATE.round] = String(val || '').trim().toUpperCase();
-  logEvent(`Updated Round ${STATE.round} song for ${q.name}: ${q.songs[STATE.round] || '(cleared)'}.`);
-  saveState();
-  renderAll();
-};
-
-window.setSingerStars = (id, stars) => {
-  const q = STATE.queue.find(x => x.id === id);
-  if (!q) return;
-  if (!q.stars) q.stars = { 1: 0, 2: 0, 3: 0 };
-  q.stars[STATE.round] = stars;
-  logEvent(`Scored ${q.name} (Round ${STATE.round}): ${stars ? '★'.repeat(stars) : 'Cleared'}.`);
-  saveState();
-  renderAll();
-};
-
-window.addCustomTestSinger = () => {
-  const nEl = document.getElementById('new_p_name');
-  const sEl = document.getElementById('new_p_song');
-  const stEl = document.getElementById('new_p_status');
-  const name = String(nEl.value || '').trim().toUpperCase();
-  if (!name) return;
-  if (STATE.queue.some(q => q.name === name)) return;
-  const song = String(sEl.value || '').trim().toUpperCase();
-  const eligible = stEl.value === 'ontime';
-  STATE.queue.push({
-    id: 'q_' + Date.now() + '_' + Math.floor(Math.random() * 999),
-    name, eligible, camOn: true, selfMuted: false, hostMuted: false, // Camera ON by default!
-    songs: { 1: STATE.round === 1 ? song : '', 2: STATE.round === 2 ? song : '', 3: STATE.round === 3 ? song : '' },
-    stars: { 1: 0, 2: 0, 3: 0 },
-    joinedAt: fmtClockNow().slice(0, 5)
-  });
-  STATE.audience = STATE.audience.filter(a => a.name !== name);
-  delete STATE.leftRoom[name];
-  nEl.value = '';
-  sEl.value = '';
-  logEvent(`Added test singer ${name} (Camera ON by default).`);
-  saveState();
-  renderAll();
-};
-
-window.addRandomTestSinger = () => {
-  const unused = SAMPLE_RANDOM_SINGERS.filter(s => !STATE.queue.some(q => q.name === s.name));
-  const pick = unused.length
-    ? unused[Math.floor(Math.random() * unused.length)]
-    : { name: `TEST SINGER ${STATE.queue.length + 1}`, song: 'TUM HI HO' };
-  STATE.queue.push({
-    id: 'q_' + Date.now() + '_' + Math.floor(Math.random() * 999),
-    name: pick.name, eligible: true, camOn: true, selfMuted: false, hostMuted: false,
-    songs: { 1: pick.song, 2: '', 3: '' },
-    stars: { 1: 0, 2: 0, 3: 0 },
-    joinedAt: fmtClockNow().slice(0, 5)
-  });
-  STATE.audience = STATE.audience.filter(a => a.name !== pick.name);
-  logEvent(`${pick.name} joined singing queue with Camera ON.`);
-  saveState();
-  renderAll();
-};
-
-window.simulateBatchJoin = (count) => {
-  const base = STATE.audience.length + 1;
-  for (let i = 0; i < count; i++) {
-    STATE.audience.push({ name: `TEST MEMBER ${base + i}`, camOn: true, selfMuted: false, hostMuted: false });
-  }
-  logEvent(`${count} test participants joined with Camera ON (added to Active-Camera Strip).`);
-  saveState();
-  renderAll();
-};
-
-window.removeSinger = (id) => {
-  const idx = STATE.queue.findIndex(q => q.id === id);
-  if (idx === -1) return;
-  const removed = STATE.queue[idx];
-  STATE.queue.splice(idx, 1);
-  if (STATE.activeSingerName === removed.name && STATE.queue.length) {
-    STATE.activeSingerName = STATE.queue[0].name;
-  }
-  logEvent(`Removed ${removed.name} from test queue.`);
-  saveState();
-  renderAll();
-};
-
-window.inspectAsParticipant = (name) => {
-  VIEWED_PARTICIPANT = name;
-  if (VIEW_MODE === 'host') setViewMode('split');
-  else renderAll();
-};
-
-// ============================================================================
-// PARTICIPANT VIEW ACTIONS (MINIMAL & INTUITIVE)
-// ============================================================================
-window.participantToggleMic = () => {
-  const me = VIEWED_PARTICIPANT;
-  const rec = findMemberRecord(me);
-  if (!rec) return;
-  if (me === STATE.host) {
-    window.toggleHostMic();
-    return;
-  }
-  const cur = getActiveSingerObj();
-  const amIOnStage = Boolean(cur && cur.name === me);
-  if (!amIOnStage && !STATE.allAudienceMicsOpen) {
-    pulseNotice('Audience mics open between songs');
-    logEvent(`${me} tapped Mic while muted during a song.`);
-    renderAll();
-    return;
-  }
-  rec.selfMuted = !rec.selfMuted;
-  if (!rec.selfMuted) rec.hostMuted = false;
-  logEvent(`${me} turned their microphone ${rec.selfMuted ? 'OFF (Muted)' : 'ON'}.`);
-  saveState();
-  renderAll();
-};
-
-window.participantToggleCam = () => {
-  const me = VIEWED_PARTICIPANT;
-  const rec = findMemberRecord(me);
-  if (!rec) return;
-  rec.camOn = !rec.camOn;
-  logEvent(`${me} turned Video ${rec.camOn ? 'ON (appears in Active-Camera Strip)' : 'OFF (moved to Thumbnails)'}.`);
-  saveState();
-  renderAll();
-};
-
-window.participantClap = () => {
-  const me = VIEWED_PARTICIPANT;
-  pulseNotice(`${me.split(' ')[0]}: Wah!`, me);
-  logEvent(`${me} tapped Clap / Wah!.`);
-  saveState();
-  renderAll();
-};
-
-window.participantLeaveRoom = () => {
-  STATE.leftRoom[VIEWED_PARTICIPANT] = true;
-  logEvent(`${VIEWED_PARTICIPANT} left the stage room.`);
-  saveState();
-  renderAll();
-};
-
-window.participantRejoinRoom = () => {
-  delete STATE.leftRoom[VIEWED_PARTICIPANT];
-  const rec = findMemberRecord(VIEWED_PARTICIPANT);
-  if (rec) rec.camOn = true; // Camera ON by default on join
-  logEvent(`${VIEWED_PARTICIPANT} rejoined the stage with Camera ON.`);
-  saveState();
-  renderAll();
-};
-
-window.participantJoinQueue = () => {
-  const me = VIEWED_PARTICIPANT;
-  if (STATE.queue.some(q => q.name === me)) return;
-  const audRec = STATE.audience.find(a => a.name === me);
-  STATE.queue.push({
-    id: 'q_' + Date.now(),
-    name: me,
-    eligible: true,
-    camOn: audRec ? audRec.camOn : true,
-    selfMuted: false,
-    hostMuted: false,
-    songs: { 1: '', 2: '', 3: '' },
-    stars: { 1: 0, 2: 0, 3: 0 },
-    joinedAt: fmtClockNow().slice(0, 5)
-  });
-  STATE.audience = STATE.audience.filter(a => a.name !== me);
-  logEvent(`${me} joined the singing list.`);
-  saveState();
-  renderAll();
-};
-
-window.participantCastSotdVote = (candidateName) => {
-  if (!STATE.sotdVote.active) return;
-  STATE.sotdVote.ballots[VIEWED_PARTICIPANT] = candidateName;
-  logEvent(`${VIEWED_PARTICIPANT} voted for ${candidateName} in 1-Min SOTD Vote.`);
-  saveState();
-  renderAll();
-};
-
-window.participantCastSotmVote = (stars) => {
-  const mv = STATE.sotmVote;
-  if (!mv.active || !mv.finalist) return;
-  const key = `${mv.finalist}__R${mv.round}`;
-  if (!mv.ballots[key]) mv.ballots[key] = {};
-  mv.ballots[key][VIEWED_PARTICIPANT] = stars;
-  logEvent(`${VIEWED_PARTICIPANT} rated ${mv.finalist} (Round ${mv.round}): ${stars} ★.`);
-  saveState();
-  renderAll();
-};
-
-// ============================================================================
-// SOTD 1-MIN VOTE & SOTM 30s BLIND VOTE
-// ============================================================================
-window.startSotdVote = (seconds = 60) => {
-  const eligible = getEligibleStarredSingers();
-  if (!eligible.length) {
-    logEvent('Assign at least 1 star (★) to an On-Time singer before starting SOTD Vote.');
-    renderAll();
-    return;
-  }
-  if (sotdTimerId) clearInterval(sotdTimerId);
-  STATE.sotdVote = { active: true, remaining: seconds, duration: seconds, candidates: eligible.map(x => x.name), ballots: {} };
-  STATE.declaredSotd = [];
-  logEvent(`Started ${seconds}s SOTD Live Vote (${eligible.length} eligible singers).`);
-  saveState();
-  renderAll();
-
-  sotdTimerId = setInterval(() => {
-    if (!STATE.sotdVote.active) { clearInterval(sotdTimerId); sotdTimerId = null; return; }
-    STATE.sotdVote.remaining--;
-    if (STATE.sotdVote.remaining <= 0) {
-      STATE.sotdVote.remaining = 0;
-      STATE.sotdVote.active = false;
-      clearInterval(sotdTimerId);
-      sotdTimerId = null;
-      logEvent('SOTD Live Vote timer completed.');
-    }
-    saveState();
-    renderAll();
-  }, 1000);
-};
-
-window.stopSotdVote = () => {
-  if (sotdTimerId) { clearInterval(sotdTimerId); sotdTimerId = null; }
-  STATE.sotdVote.active = false;
-  STATE.sotdVote.remaining = 0;
-  logEvent('Host closed SOTD Live Vote.');
-  saveState();
-  renderAll();
-};
-
-window.simulateAudienceSotdVotes = () => {
-  if (!STATE.sotdVote.candidates || !STATE.sotdVote.candidates.length) window.startSotdVote(60);
-  const cands = STATE.sotdVote.candidates;
-  if (!cands.length) return;
-  const voters = getAllMembers().map(m => m.name).filter(n => n !== STATE.host);
-  let added = 0;
-  voters.forEach(v => {
-    if (STATE.sotdVote.ballots[v]) return;
-    const choices = cands.filter(c => c !== v);
-    if (!choices.length) return;
-    STATE.sotdVote.ballots[v] = choices[Math.floor(Math.random() * choices.length)];
-    added++;
-  });
-  logEvent(`Simulated ${added} test participant ballots.`);
-  saveState();
-  renderAll();
-};
-
-window.declareTopSotdWinner = () => {
-  const cands = STATE.sotdVote.candidates && STATE.sotdVote.candidates.length
-    ? STATE.sotdVote.candidates
-    : getEligibleStarredSingers().map(x => x.name);
-  if (!cands.length) return;
-  const counts = {};
-  cands.forEach(c => { counts[c] = 0; });
-  Object.values(STATE.sotdVote.ballots || {}).forEach(p => { if (counts[p] !== undefined) counts[p]++; });
-  let maxV = -1;
-  cands.forEach(c => { if (counts[c] > maxV) maxV = counts[c]; });
-  STATE.declaredSotd = cands.filter(c => counts[c] === maxV).slice(0, 2);
-  STATE.sotdVote.active = false;
-  if (sotdTimerId) { clearInterval(sotdTimerId); sotdTimerId = null; }
-  pulseNotice(`SOTD: ${STATE.declaredSotd.join(', ')}`);
-  logEvent(`Declared Singer of the Day: ${STATE.declaredSotd.join(', ')}.`);
-  playSfx('fanfare');
-  saveState();
-  renderAll();
-};
-
-window.startSotmVote = (seconds = 30) => {
-  const fin = document.getElementById('sotm_finalist_sel').value;
-  const rnd = Number(document.getElementById('sotm_round_sel').value || 1);
-  if (!fin) return;
-  if (sotmTimerId) clearInterval(sotmTimerId);
-  STATE.sotmVote.active = true;
-  STATE.sotmVote.remaining = seconds;
-  STATE.sotmVote.finalist = fin;
-  STATE.sotmVote.round = rnd;
-  const key = `${fin}__R${rnd}`;
-  if (!STATE.sotmVote.ballots[key]) STATE.sotmVote.ballots[key] = {};
-  logEvent(`Started ${seconds}s SOTM Blind Vote for ${fin} (Round ${rnd}).`);
-  saveState();
-  renderAll();
-
-  sotmTimerId = setInterval(() => {
-    if (!STATE.sotmVote.active) { clearInterval(sotmTimerId); sotmTimerId = null; return; }
-    STATE.sotmVote.remaining--;
-    if (STATE.sotmVote.remaining <= 0) {
-      STATE.sotmVote.remaining = 0;
-      STATE.sotmVote.active = false;
-      clearInterval(sotmTimerId);
-      sotmTimerId = null;
-      logEvent(`SOTM Blind Vote ended for ${STATE.sotmVote.finalist} (Round ${STATE.sotmVote.round}).`);
-    }
-    saveState();
-    renderAll();
-  }, 1000);
-};
-
-window.stopSotmVote = () => {
-  if (sotmTimerId) { clearInterval(sotmTimerId); sotmTimerId = null; }
-  STATE.sotmVote.active = false;
-  STATE.sotmVote.remaining = 0;
-  logEvent('Stopped SOTM Blind Vote.');
-  saveState();
-  renderAll();
-};
-
-window.simulateAudienceSotmVotes = () => {
-  if (!STATE.sotmVote.finalist) window.startSotmVote(30);
-  const key = `${STATE.sotmVote.finalist}__R${STATE.sotmVote.round}`;
-  if (!STATE.sotmVote.ballots[key]) STATE.sotmVote.ballots[key] = {};
-  const voters = getAllMembers().map(m => m.name).filter(n => n !== STATE.sotmVote.finalist);
-  let count = 0;
-  voters.forEach(v => {
-    if (!STATE.sotmVote.ballots[key][v]) {
-      STATE.sotmVote.ballots[key][v] = 3 + Math.floor(Math.random() * 3);
-      count++;
-    }
-  });
-  logEvent(`Simulated ${count} blind audience ratings for ${STATE.sotmVote.finalist} (Round ${STATE.sotmVote.round}).`);
-  saveState();
-  renderAll();
-};
-
-// ============================================================================
-// FULL AUTO-TEST WALKTHROUGH
-// ============================================================================
-function stopAutoSimTimers() {
-  autoSimTimerIds.forEach(t => clearTimeout(t));
-  autoSimTimerIds = [];
-  autoSimRunning = false;
-  const b = document.getElementById('btn_auto_sim');
-  if (b) { b.textContent = 'Run Full Auto-Test'; b.className = 'on'; }
-}
-
-window.toggleAutoSimulation = () => {
-  if (autoSimRunning) {
-    stopAutoSimTimers();
-    logEvent('Auto-test stopped.');
-    renderAll();
-    return;
-  }
-  autoSimRunning = true;
-  const b = document.getElementById('btn_auto_sim');
-  b.textContent = 'Stop Auto-Test';
-  b.className = 'warn';
-  const schedule = (ms, fn) => { autoSimTimerIds.push(setTimeout(() => { if (autoSimRunning) fn(); }, ms)); };
-
-  logEvent('=== AUTO-TEST STARTED ===');
-  if (!STATE.sessionRunning) window.toggleSessionTimer();
-
-  schedule(700, () => { window.addRandomTestSinger(); });
-  schedule(2100, () => {
-    // Open all mics for gap between songs
-    if (!STATE.allAudienceMicsOpen) window.toggleAllAudienceMics();
-    playSfx('applause_low');
-  });
-  schedule(4000, () => {
-    // Next singer on stage -> auto-mutes audience
-    window.nextSingerOnStage();
-  });
-  schedule(5800, () => {
-    // Toggle an audience camera OFF -> moves cleanly to Thumbnails
-    window.hostToggleMemberCam('ANITA K');
-    pulseNotice('SUREKHA: Wah!', 'SUREKHA TIKARIYA');
-    renderAll();
-  });
-  schedule(7600, () => { window.startSotdVote(15); });
-  schedule(9600, () => { window.simulateAudienceSotdVotes(); });
-  schedule(12000, () => {
-    window.declareTopSotdWinner();
-    logEvent('=== AUTO-TEST PASSED: Clear stage, strip/TN, gap mics, and voting verified ===');
-    stopAutoSimTimers();
-    renderAll();
-  });
-};
-
-window.resetSimulation = () => {
-  stopAutoSimTimers();
-  stopSfx();
-  stopBackingTone();
-  if (mediaRecorder && mediaRecorder.state === 'recording') stopSongRecording();
-  if (sessionTimerId) { clearInterval(sessionTimerId); sessionTimerId = null; }
-  if (sotdTimerId) { clearInterval(sotdTimerId); sotdTimerId = null; }
-  if (sotmTimerId) { clearInterval(sotmTimerId); sotmTimerId = null; }
-  STATE = createDefaultState();
-  saveState();
-  renderAll();
-};
-
-window.clearEventLog = () => {
-  STATE.events = [];
-  saveState();
-  renderAll();
-};
-
-// ============================================================================
-// AUDIO REACTIONS SYNTH ENGINE
-// ============================================================================
-function getSfxCtx() {
-  if (!sfxCtx) sfxCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (sfxCtx.state === 'suspended') sfxCtx.resume();
-  return sfxCtx;
-}
-
-window.stopSfx = () => {
-  sfxTimers.forEach(t => clearTimeout(t));
-  sfxTimers = [];
-  sfxNodes.forEach(n => { try { if (n.stop) n.stop(); n.disconnect(); } catch (_) {} });
-  sfxNodes = [];
-  sfxCurrentId = '';
-  renderAll();
-};
-
-function makeNoiseBuf(ctx, sec) {
-  const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * sec), ctx.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  return buf;
-}
-
-function triggerClap(ctx, dest, when, gainVal = 0.45, freq = 1200) {
-  const src = ctx.createBufferSource();
-  src.buffer = makeNoiseBuf(ctx, 0.14);
-  const bp = ctx.createBiquadFilter();
-  bp.type = 'bandpass';
-  bp.frequency.setValueAtTime(freq, when);
-  bp.Q.setValueAtTime(1.1, when);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.001, when);
-  g.gain.linearRampToValueAtTime(gainVal, when + 0.008);
-  g.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
-  src.connect(bp); bp.connect(g); g.connect(dest);
-  src.start(when); src.stop(when + 0.14);
-  sfxNodes.push(src, bp, g);
-}
-
-window.playSfx = (id) => {
-  window.stopSfx();
-  const ctx = getSfxCtx();
-  const now = ctx.currentTime;
-  const master = ctx.createGain();
-  master.gain.setValueAtTime(0.8, now);
-  master.connect(ctx.destination);
-  sfxNodes.push(master);
-
-  sfxCurrentId = id;
-  const label = (SFX_ITEMS.find(x => x.id === id) || {}).label || id;
-  pulseNotice(label);
-  logEvent(`Played Audio Reaction: ${label}.`);
-
-  let durMs = 1500;
-  if (id === 'single_clap') {
-    triggerClap(ctx, master, now, 0.7, 1150);
-    durMs = 400;
-  } else if (id === 'double_clap') {
-    triggerClap(ctx, master, now, 0.7, 1150);
-    triggerClap(ctx, master, now + 0.2, 0.72, 1280);
-    durMs = 600;
-  } else if (id === 'applause_low' || id === 'applause_high') {
-    const count = id === 'applause_high' ? 68 : 28;
-    const span = id === 'applause_high' ? 2.6 : 1.8;
-    for (let i = 0; i < count; i++) {
-      const t = now + Math.random() * span;
-      triggerClap(ctx, master, t, (id === 'applause_high' ? 0.25 : 0.16) + Math.random() * 0.16, 850 + Math.random() * 1400);
-    }
-    durMs = Math.ceil((span + 0.25) * 1000);
-  } else if (id === 'drum_roll') {
-    for (let i = 0; i < 24; i++) {
-      const t = now + i * 0.065;
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(160 + (i % 2) * 18, t);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.2 + i * 0.012, t + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
-      osc.connect(g); g.connect(master);
-      osc.start(t); osc.stop(t + 0.065);
-      sfxNodes.push(osc, g);
-    }
-    durMs = 1800;
-  } else if (id === 'fanfare') {
-    [[523.25, 0, 0.16], [659.25, 0.14, 0.16], [783.99, 0.28, 0.18], [1046.5, 0.44, 0.95]].forEach(([f, t, d]) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, now + t);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.001, now + t);
-      g.gain.linearRampToValueAtTime(0.28, now + t + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.001, now + t + d);
-      osc.connect(g); g.connect(master);
-      osc.start(now + t); osc.stop(now + t + d + 0.04);
-      sfxNodes.push(osc, g);
+function connectStageSocket() {
+  if (wsStopped) return;
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = `${proto}//${location.host}/ws/stage`;
+  ws = new WebSocket(wsUrl);
+
+  ws.onopen = () => {
+    clearInterval(wsPingTimer);
+    wsPingTimer = setInterval(() => sendWsMessage({ type: 'ping' }), 15000);
+    sendWsMessage({
+      type: 'stage:join',
+      uid: ME.uid,
+      name: ME.name,
+      role: ME.role,
+      camOn: ME.camOn,
+      selfMuted: ME.selfMuted
     });
-    durMs = 1500;
+  };
+
+  ws.onmessage = async (ev) => {
+    let msg;
+    try {
+      msg = JSON.parse(ev.data);
+    } catch (_err) {
+      return;
+    }
+    if (!msg || !msg.type) return;
+
+    if (msg.type === 'stage:welcome') {
+      ME.peerId = msg.peerId || '';
+      if (msg.state) handleRoomState(msg.state);
+      return;
+    }
+
+    if (msg.type === 'stage:state' && msg.state) {
+      handleRoomState(msg.state);
+      return;
+    }
+
+    if (msg.type === 'stage:peer_left' && msg.peerId) {
+      cleanupPeerConnection(msg.peerId);
+      return;
+    }
+
+    if (msg.type === 'stage:clap' && msg.pulse) {
+      if (msg.pulse.by !== ME.name) {
+        playReactionSynth(msg.pulse.label || 'Clap');
+      }
+      return;
+    }
+
+    if (msg.type === 'rtc:signal' && msg.from && msg.data) {
+      await handleRtcSignal(msg.from, msg.data);
+    }
+  };
+
+  ws.onclose = () => {
+    clearInterval(wsPingTimer);
+    wsPingTimer = null;
+    if (!wsStopped) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = setTimeout(connectStageSocket, 1800);
+    }
+  };
+
+  ws.onerror = () => {
+    try { ws.close(); } catch (_e) {}
+  };
+}
+
+function handleRoomState(nextState) {
+  ROOM = {
+    peers: Array.isArray(nextState.peers) ? nextState.peers : [],
+    mainVideoPeerId: nextState.mainVideoPeerId || null,
+    allAudienceMicsOpen: nextState.allAudienceMicsOpen !== false,
+    autoSwitchSpeaker: Boolean(nextState.autoSwitchSpeaker),
+    lastPulse: nextState.lastPulse || null
+  };
+
+  enforceMyEffectiveAudioTrack();
+  syncPeerConnectionsWithRoom();
+  renderAll();
+}
+
+// ============================================================================
+// REAL WEBRTC 2-WAY AUDIO & VIDEO MESH
+// ============================================================================
+function syncPeerConnectionsWithRoom() {
+  if (!ME.peerId) return;
+  const activeIds = new Set(ROOM.peers.map(p => p.peerId));
+
+  // Close connections for peers who left
+  for (const remoteId of [...peerConnections.keys()]) {
+    if (!activeIds.has(remoteId)) {
+      cleanupPeerConnection(remoteId);
+    }
   }
 
-  saveState();
-  renderAll();
-  sfxTimers.push(setTimeout(() => {
-    if (sfxCurrentId === id) {
-      sfxCurrentId = '';
-      renderAll();
+  // Establish WebRTC connection with every other real online peer
+  for (const peer of ROOM.peers) {
+    if (peer.peerId === ME.peerId) continue;
+    if (!peerConnections.has(peer.peerId)) {
+      const shouldOffer = ME.peerId < peer.peerId;
+      createPeerConnection(peer.peerId, shouldOffer);
     }
-  }, durMs));
+  }
+}
+
+function createPeerConnection(remotePeerId, shouldInitiateOffer) {
+  const pc = new RTCPeerConnection(RTC_CONFIG);
+  peerConnections.set(remotePeerId, pc);
+
+  if (localStream) {
+    localStream.getTracks().forEach(track => {
+      pc.addTrack(track, localStream);
+    });
+  } else {
+    // Allow receiving remote video & audio even if this device has no camera/mic attached
+    try {
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+    } catch (_te) {}
+  }
+
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate) {
+      sendWsMessage({
+        type: 'rtc:signal',
+        to: remotePeerId,
+        data: { candidate: ev.candidate }
+      });
+    }
+  };
+
+  pc.ontrack = (ev) => {
+    let stream = ev.streams && ev.streams[0];
+    if (!stream) {
+      stream = remoteStreams.get(remotePeerId) || new MediaStream();
+      if (!stream.getTracks().some(t => t.id === ev.track.id)) {
+        stream.addTrack(ev.track);
+      }
+    }
+    remoteStreams.set(remotePeerId, stream);
+    attachRemoteAudioPlayback(remotePeerId, stream);
+    syncMainVideoElement();
+    syncVideoSliderDOM();
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') {
+      try { pc.restartIce(); } catch (_e) {}
+    }
+  };
+
+  if (shouldInitiateOffer) {
+    (async () => {
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendWsMessage({
+          type: 'rtc:signal',
+          to: remotePeerId,
+          data: { sdp: pc.localDescription }
+        });
+      } catch (_oe) {}
+    })();
+  }
+
+  return pc;
+}
+
+async function handleRtcSignal(fromPeerId, data) {
+  let pc = peerConnections.get(fromPeerId);
+  if (!pc) {
+    pc = createPeerConnection(fromPeerId, false);
+  }
+
+  try {
+    if (data.sdp) {
+      const desc = new RTCSessionDescription(data.sdp);
+      if (desc.type === 'offer') {
+        if (pc.signalingState !== 'stable') {
+          await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        }
+        await pc.setRemoteDescription(desc);
+        await flushPendingIce(fromPeerId, pc);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sendWsMessage({
+          type: 'rtc:signal',
+          to: fromPeerId,
+          data: { sdp: pc.localDescription }
+        });
+      } else if (desc.type === 'answer') {
+        if (pc.signalingState === 'have-local-offer') {
+          await pc.setRemoteDescription(desc);
+          await flushPendingIce(fromPeerId, pc);
+        }
+      }
+    } else if (data.candidate) {
+      if (pc.remoteDescription && pc.remoteDescription.type) {
+        await pc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(() => {});
+      } else {
+        if (!pendingIceMap.has(fromPeerId)) pendingIceMap.set(fromPeerId, []);
+        pendingIceMap.get(fromPeerId).push(data.candidate);
+      }
+    }
+  } catch (_err) {}
+}
+
+async function flushPendingIce(remotePeerId, pc) {
+  const list = pendingIceMap.get(remotePeerId);
+  if (!list || !list.length) return;
+  pendingIceMap.delete(remotePeerId);
+  for (const cand of list) {
+    try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (_e) {}
+  }
+}
+
+function attachRemoteAudioPlayback(remotePeerId, stream) {
+  let audioEl = remoteAudioEls.get(remotePeerId);
+  if (!audioEl) {
+    audioEl = document.createElement('audio');
+    audioEl.autoplay = true;
+    audioEl.playsInline = true;
+    document.getElementById('remote_audio_bin').appendChild(audioEl);
+    remoteAudioEls.set(remotePeerId, audioEl);
+  }
+  if (audioEl.srcObject !== stream) {
+    audioEl.srcObject = stream;
+  }
+  audioEl.play().catch(() => {
+    document.getElementById('audio_unlock_bar').classList.remove('hidden');
+  });
+}
+
+window.unlockAllRemoteAudio = () => {
+  let allOk = true;
+  for (const audioEl of remoteAudioEls.values()) {
+    audioEl.play().catch(() => { allOk = false; });
+  }
+  if (allOk) {
+    document.getElementById('audio_unlock_bar').classList.add('hidden');
+  }
 };
 
-// ============================================================================
-// WIDE UNCROPPED CAMERA (ALL PHONES + PC/LAPTOPS) & LOCAL ON-DEVICE RECORDING
-// ============================================================================
-function syncVideoUI() {
-  const screen = document.getElementById('stage_screen');
-  if (screen) screen.classList.toggle('portrait-box', frameMode === 'portrait');
-
-  const btnFrm = document.getElementById('btn_frame_mode');
-  if (btnFrm) {
-    btnFrm.textContent = frameMode === 'wide' ? 'Frame: Wide Uncropped' : (frameMode === 'portrait' ? 'Frame: Portrait Fit' : 'Frame: Fill');
+function cleanupPeerConnection(remotePeerId) {
+  const pc = peerConnections.get(remotePeerId);
+  if (pc) {
+    try { pc.close(); } catch (_e) {}
+    peerConnections.delete(remotePeerId);
   }
-  const btnMir = document.getElementById('btn_mirror');
-  if (btnMir) {
-    btnMir.textContent = mirrorVideo ? 'Mirror: ON' : 'Mirror: OFF';
-    btnMir.className = mirrorVideo ? 'soft' : '';
+  remoteStreams.delete(remotePeerId);
+  pendingIceMap.delete(remotePeerId);
+  const audioEl = remoteAudioEls.get(remotePeerId);
+  if (audioEl) {
+    try { audioEl.srcObject = null; audioEl.remove(); } catch (_e) {}
+    remoteAudioEls.delete(remotePeerId);
   }
+  syncMainVideoElement();
+  syncVideoSliderDOM();
+}
 
-  const vid = document.getElementById('local_video');
-  if (vid) {
-    vid.classList.toggle('mirrored', mirrorVideo);
-    vid.classList.toggle('fit-cover', frameMode === 'fill');
-  }
-
-  const pFrame = document.getElementById('p_cam_frame');
-  if (pFrame) pFrame.classList.toggle('portrait-box', frameMode === 'portrait');
-
-  const pVid = document.getElementById('p_stage_video');
-  if (pVid) {
-    pVid.classList.toggle('mirrored', mirrorVideo);
-    pVid.classList.toggle('fit-cover', frameMode === 'fill');
-    if (localStream) {
-      if (pVid.srcObject !== localStream) pVid.srcObject = localStream;
-      pVid.style.display = 'block';
-    } else {
-      pVid.srcObject = null;
-      pVid.style.display = 'none';
+async function replaceOutgoingVideoTrack(newTrack) {
+  for (const pc of peerConnections.values()) {
+    const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
+    if (sender) {
+      try { await sender.replaceTrack(newTrack); } catch (_e) {}
+    } else if (newTrack && localStream) {
+      try { pc.addTrack(newTrack, localStream); } catch (_e) {}
     }
   }
+}
+
+// ============================================================================
+// CLEAR WIDE CAMERA & MIC + REAL-TIME TALKING RECOGNITION (VAD)
+// ============================================================================
+function buildWideVideoConstraints() {
+  const base = {
+    width: { ideal: 1280, min: 480 },
+    height: { ideal: 720, min: 360 },
+    frameRate: { ideal: 24, max: 30 }
+  };
+  if (selectedDeviceId) {
+    base.deviceId = { exact: selectedDeviceId };
+  } else {
+    base.facingMode = { ideal: currentFacingMode };
+  }
+  return base;
+}
+
+async function applyWideZoomAndFocus(stream) {
+  const vTrack = stream && stream.getVideoTracks && stream.getVideoTracks()[0];
+  if (!vTrack || typeof vTrack.getCapabilities !== 'function') return;
+  try {
+    const caps = vTrack.getCapabilities();
+    const adv = {};
+    if (caps.zoom && typeof caps.zoom.min === 'number') adv.zoom = caps.zoom.min;
+    if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) adv.focusMode = 'continuous';
+    if (Object.keys(adv).length && typeof vTrack.applyConstraints === 'function') {
+      await vTrack.applyConstraints({ advanced: [adv] });
+    }
+  } catch (_e) {}
+}
+
+async function startLocalCameraAndMic(silentFallback = false) {
+  const note = document.getElementById('media_err_note');
+  note.classList.add('hidden');
+  note.textContent = '';
+
+  const audioCfg = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true
+  };
+
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: buildWideVideoConstraints(), audio: audioCfg });
+  } catch (_e1) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: currentFacingMode }, audio: true });
+    } catch (_e2) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      } catch (_e3) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+          ME.camOn = false;
+        } catch (err) {
+          ME.camOn = false;
+          if (!silentFallback) {
+            note.textContent = 'Camera/mic permission was blocked. Allow permission in your browser to turn on audio or video.';
+            note.classList.remove('hidden');
+          }
+          return false;
+        }
+      }
+    }
+  }
+
+  if (localStream) {
+    localStream.getTracks().forEach(t => { try { t.stop(); } catch (_e) {} });
+  }
+  localStream = stream;
+  await applyWideZoomAndFocus(localStream);
+
+  const vTrack = localStream.getVideoTracks()[0];
+  if (vTrack) {
+    vTrack.enabled = ME.camOn;
+    const settings = vTrack.getSettings ? vTrack.getSettings() : {};
+    if (settings.deviceId) selectedDeviceId = settings.deviceId;
+    if (settings.facingMode === 'environment') mirrorVideo = false;
+    else if (settings.facingMode === 'user') mirrorVideo = true;
+    await replaceOutgoingVideoTrack(vTrack);
+  } else {
+    ME.camOn = false;
+  }
+
+  enforceMyEffectiveAudioTrack();
+  startVoiceActivityDetection(localStream);
+
+  // Add tracks to any already-open peer connections that had no local stream initially
+  for (const [remoteId, pc] of peerConnections.entries()) {
+    const senders = pc.getSenders();
+    let needsRenegotiate = false;
+    for (const track of localStream.getTracks()) {
+      const existing = senders.find(s => s.track && s.track.kind === track.kind);
+      if (existing) {
+        try { await existing.replaceTrack(track); } catch (_e) {}
+      } else {
+        try {
+          pc.addTrack(track, localStream);
+          needsRenegotiate = true;
+        } catch (_e) {}
+      }
+    }
+    if (needsRenegotiate && ME.peerId < remoteId) {
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendWsMessage({ type: 'rtc:signal', to: remoteId, data: { sdp: pc.localDescription } });
+      } catch (_e) {}
+    }
+  }
+
+  sendWsMessage({ type: 'stage:media', camOn: ME.camOn, selfMuted: ME.selfMuted });
+  syncMainVideoElement();
+  syncVideoSliderDOM();
+  renderAll();
+  return true;
+}
+
+function enforceMyEffectiveAudioTrack() {
+  if (!localStream) return;
+  const myPeer = getMyPeer() || { peerId: ME.peerId, role: ME.role, selfMuted: ME.selfMuted, hostMuted: false };
+  const allowed = isPeerMicAllowed(myPeer);
+  localStream.getAudioTracks().forEach(t => {
+    t.enabled = allowed;
+  });
+}
+
+function startVoiceActivityDetection(stream) {
+  stopVoiceActivityDetection();
+  if (!stream || !stream.getAudioTracks().length) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    vadAudioCtx = new AudioCtx();
+    const src = vadAudioCtx.createMediaStreamSource(stream);
+    vadAnalyser = vadAudioCtx.createAnalyser();
+    vadAnalyser.fftSize = 512;
+    vadAnalyser.smoothingTimeConstant = 0.72;
+    src.connect(vadAnalyser);
+
+    const buf = new Uint8Array(vadAnalyser.fftSize);
+    vadTimer = setInterval(() => {
+      if (!vadAnalyser) return;
+      const myPeer = getMyPeer() || { peerId: ME.peerId, role: ME.role, selfMuted: ME.selfMuted, hostMuted: false };
+      const micAllowed = isPeerMicAllowed(myPeer);
+      const vuEl = document.getElementById('vu_fill');
+
+      if (!micAllowed) {
+        if (vuEl) vuEl.style.width = '0%';
+        if (vadSpeaking || vadLastSentSpeaking) {
+          vadSpeaking = false;
+          vadLastSentSpeaking = false;
+          vadLastSentLevel = 0;
+          sendWsMessage({ type: 'stage:speaking', speaking: false, level: 0 });
+        }
+        return;
+      }
+
+      vadAnalyser.getByteTimeDomainData(buf);
+      let sumSq = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const norm = (buf[i] - 128) / 128;
+        sumSq += norm * norm;
+      }
+      const rms = Math.sqrt(sumSq / buf.length);
+      const level = Math.min(100, Math.round(rms * 360));
+      if (vuEl) vuEl.style.width = level + '%';
+
+      const now = Date.now();
+      if (level >= 14) {
+        vadLastVoiceTs = now;
+        vadSpeaking = true;
+      } else if (vadSpeaking && now - vadLastVoiceTs > 650) {
+        vadSpeaking = false;
+      }
+
+      const shouldSend =
+        vadSpeaking !== vadLastSentSpeaking ||
+        (vadSpeaking && (now - vadLastSentTs > 350) && Math.abs(level - vadLastSentLevel) >= 12);
+
+      if (shouldSend) {
+        vadLastSentSpeaking = vadSpeaking;
+        vadLastSentLevel = vadSpeaking ? level : 0;
+        vadLastSentTs = now;
+        sendWsMessage({ type: 'stage:speaking', speaking: vadSpeaking, level: vadLastSentLevel });
+      }
+    }, 110);
+  } catch (_e) {}
+}
+
+function stopVoiceActivityDetection() {
+  if (vadTimer) { clearInterval(vadTimer); vadTimer = null; }
+  if (vadAudioCtx) { try { vadAudioCtx.close(); } catch (_e) {} vadAudioCtx = null; }
+  vadAnalyser = null;
 }
 
 async function refreshCameraList() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+  const sel = document.getElementById('cam_select');
+  if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
   try {
-    const devices = await navigator.mediaDevices.enumerateDevices();
-    availableCameras = devices.filter(d => d.kind === 'videoinput');
-    const sel = document.getElementById('sel_camera');
-    if (!sel) return;
-    const opts = [
-      { value: 'facing:user', label: 'Front Camera (Wide)' },
-      { value: 'facing:environment', label: 'Rear Camera (Wide)' },
-      ...availableCameras.map((d, i) => ({
-        value: 'device:' + d.deviceId,
-        label: d.label || `Camera ${i + 1}`
-      }))
-    ];
-    sel.innerHTML = opts.map(o => `<option value="${e(o.value)}"${o.value === selectedCamera ? ' selected' : ''}>${e(o.label)}</option>`).join('');
-    if (!opts.some(o => o.value === selectedCamera)) {
-      selectedCamera = 'facing:user';
-      sel.value = selectedCamera;
-    }
-  } catch (_) {}
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const cams = devs.filter(d => d.kind === 'videoinput');
+    sel.innerHTML = `<option value="">Auto Wide Camera (${currentFacingMode === 'user' ? 'Front' : 'Rear'})</option>` +
+      cams.map((c, idx) => `<option value="${e(c.deviceId)}"${c.deviceId === selectedDeviceId ? ' selected' : ''}>${e(c.label || `Camera ${idx + 1}`)}</option>`).join('');
+  } catch (_e) {}
 }
 
-if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-  navigator.mediaDevices.addEventListener('devicechange', refreshCameraList);
-}
+// ============================================================================
+// USER ACTIONS (MIC, VIDEO, FLIP, SWITCH VIDEO, AUTO-SWITCH, CLAP, RECORD)
+// ============================================================================
+window.toggleMyMic = async () => {
+  const myPeer = getMyPeer();
+  if (myPeer && myPeer.role !== 'host' && (myPeer.hostMuted || (!ROOM.allAudienceMicsOpen && ROOM.mainVideoPeerId !== ME.peerId))) {
+    return;
+  }
+  if (!localStream || !localStream.getAudioTracks().length) {
+    await startLocalCameraAndMic(false);
+  }
+  ME.selfMuted = !ME.selfMuted;
+  enforceMyEffectiveAudioTrack();
+  sendWsMessage({ type: 'stage:media', camOn: ME.camOn, selfMuted: ME.selfMuted });
+  renderAll();
+};
+
+window.toggleMyCam = async () => {
+  ME.camOn = !ME.camOn;
+  if (ME.camOn && (!localStream || !localStream.getVideoTracks().length)) {
+    await startLocalCameraAndMic(false);
+  } else if (localStream) {
+    localStream.getVideoTracks().forEach(t => { t.enabled = ME.camOn; });
+  }
+  sendWsMessage({ type: 'stage:media', camOn: ME.camOn, selfMuted: ME.selfMuted });
+  syncMainVideoElement();
+  syncVideoSliderDOM();
+  renderAll();
+};
+
+window.flipCamera = async () => {
+  selectedDeviceId = '';
+  currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+  mirrorVideo = currentFacingMode === 'user';
+  ME.camOn = true;
+  await startLocalCameraAndMic(false);
+  await refreshCameraList();
+};
+
+window.onCameraSelectChange = async (deviceId) => {
+  selectedDeviceId = deviceId || '';
+  ME.camOn = true;
+  await startLocalCameraAndMic(false);
+  await refreshCameraList();
+};
 
 window.cycleFrameMode = () => {
   frameMode = frameMode === 'wide' ? 'portrait' : (frameMode === 'portrait' ? 'fill' : 'wide');
-  syncVideoUI();
-  logEvent(`Stage frame set to ${frameMode === 'wide' ? 'Wide Uncropped' : (frameMode === 'portrait' ? 'Portrait Fit' : 'Fill')}.`);
+  syncMainVideoElement();
   renderAll();
 };
 
 window.toggleMirrorVideo = () => {
   mirrorVideo = !mirrorVideo;
-  syncVideoUI();
+  syncMainVideoElement();
+  syncVideoSliderDOM();
+  renderAll();
 };
 
-window.onCameraSelectChange = async (val) => {
-  selectedCamera = val || 'facing:user';
-  const low = (availableCameras.find(c => 'device:' + c.deviceId === selectedCamera)?.label || '').toLowerCase();
-  if (selectedCamera === 'facing:environment' || low.includes('back') || low.includes('rear') || low.includes('environment')) {
-    mirrorVideo = false;
-  } else if (selectedCamera === 'facing:user' || low.includes('front') || low.includes('facetime') || low.includes('selfie')) {
-    mirrorVideo = true;
-  }
-  syncVideoUI();
-  if (localStream) {
-    stopLocalMedia();
-    await window.toggleLocalMedia();
-  }
+window.setSuperView = (mode) => {
+  if (!ME.isSuper) return;
+  superViewMode = mode === 'participant' ? 'participant' : 'host';
+  document.getElementById('btn_view_host').classList.toggle('active-tab', superViewMode === 'host');
+  document.getElementById('btn_view_part').classList.toggle('active-tab', superViewMode === 'participant');
+  applyLayoutRole();
+  renderAll();
 };
 
-window.flipCamera = async () => {
-  if (selectedCamera === 'facing:user') await window.onCameraSelectChange('facing:environment');
-  else if (selectedCamera === 'facing:environment') await window.onCameraSelectChange('facing:user');
-  else if (availableCameras.length > 1) {
-    const curId = selectedCamera.replace('device:', '');
-    const idx = availableCameras.findIndex(c => c.deviceId === curId);
-    await window.onCameraSelectChange('device:' + availableCameras[(idx + 1) % availableCameras.length].deviceId);
-  } else {
-    await window.onCameraSelectChange('facing:user');
-  }
-};
-
-function stopBackingTone() {
-  backingPlaying = false;
-  backingOscs.forEach(n => { try { if (n.stop) n.stop(); n.disconnect(); } catch (_) {} });
-  backingOscs = [];
-  backingDest = null;
-  if (backingCtx) { try { backingCtx.close(); } catch (_) {} backingCtx = null; }
-  if (!localStream) document.getElementById('vu_fill').style.width = '8%';
+function applyLayoutRole() {
+  const hostActive = isHostUiActive();
+  document.getElementById('stage_layout').className = hostActive ? 'layout-host' : 'layout-participant';
+  document.getElementById('host_sidebar').classList.toggle('hidden', !hostActive);
+  document.getElementById('btn_quick_switch').classList.toggle('hidden', !hostActive);
 }
 
-window.toggleBackingTone = () => {
-  if (backingPlaying) {
-    stopBackingTone();
-    logEvent('Stopped test stage audio.');
-    renderAll();
-    return;
-  }
-  backingCtx = new (window.AudioContext || window.webkitAudioContext)();
-  const master = backingCtx.createGain();
-  master.gain.value = 0.08;
-  master.connect(backingCtx.destination);
-  backingDest = backingCtx.createMediaStreamDestination();
-  master.connect(backingDest);
-
-  [130.81, 196.0, 261.63].forEach((freq, i) => {
-    const osc = backingCtx.createOscillator();
-    osc.type = i === 0 ? 'sawtooth' : 'triangle';
-    const lp = backingCtx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 520;
-    osc.frequency.value = freq;
-    osc.connect(lp); lp.connect(master);
-    osc.start();
-    backingOscs.push(osc, lp);
-  });
-  backingOscs.push(master);
-  backingPlaying = true;
-  logEvent('Started test stage tanpura audio.');
-  renderAll();
-
-  const pulseVu = () => {
-    if (!backingPlaying) return;
-    if (!localStream) document.getElementById('vu_fill').style.width = (40 + Math.floor(Math.random() * 28)) + '%';
-    setTimeout(pulseVu, 140);
-  };
-  pulseVu();
+window.switchMainVideo = (targetPeerId) => {
+  if (ME.role !== 'host' || !targetPeerId) return;
+  sendWsMessage({ type: 'stage:switch_video', targetPeerId });
 };
 
-function stopLocalMedia() {
-  if (vuTimer) { clearInterval(vuTimer); vuTimer = null; }
-  if (vuAudioCtx) { try { vuAudioCtx.close(); } catch (_) {} vuAudioCtx = null; }
+window.switchToNextVideo = () => {
+  if (ME.role !== 'host' || ROOM.peers.length < 2) return;
+  const camPeers = ROOM.peers.filter(p => p.camOn);
+  const pool = camPeers.length >= 2 ? camPeers : ROOM.peers;
+  const curIdx = pool.findIndex(p => p.peerId === ROOM.mainVideoPeerId);
+  const next = pool[(curIdx + 1) % pool.length];
+  if (next) sendWsMessage({ type: 'stage:switch_video', targetPeerId: next.peerId });
+};
+
+window.toggleAutoSwitchSpeaker = () => {
+  if (ME.role !== 'host') return;
+  sendWsMessage({ type: 'stage:set_auto_switch', enabled: !ROOM.autoSwitchSpeaker });
+};
+
+window.toggleAllAudienceMics = () => {
+  if (ME.role !== 'host') return;
+  sendWsMessage({ type: 'stage:toggle_all_mics', open: !ROOM.allAudienceMicsOpen });
+};
+
+window.hostTogglePeerMute = (targetPeerId, muted) => {
+  if (ME.role !== 'host') return;
+  sendWsMessage({ type: 'stage:host_mute_peer', targetPeerId, muted });
+};
+
+window.sendClap = (label) => {
+  playReactionSynth(label || 'Clap');
+  sendWsMessage({ type: 'stage:clap', label: label || 'Clap' });
+};
+
+window.triggerReaction = (label) => {
+  playReactionSynth(label);
+  sendWsMessage({ type: 'stage:clap', label });
+};
+
+window.leaveStage = () => {
+  wsStopped = true;
+  clearTimeout(wsReconnectTimer);
+  clearInterval(wsPingTimer);
+  stopVoiceActivityDetection();
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    try { mediaRecorder.stop(); } catch (_e) {}
+  }
+  for (const pid of [...peerConnections.keys()]) cleanupPeerConnection(pid);
   if (localStream) {
-    localStream.getTracks().forEach(t => t.stop());
+    localStream.getTracks().forEach(t => { try { t.stop(); } catch (_e) {} });
     localStream = null;
   }
-  const vid = document.getElementById('local_video');
-  vid.srcObject = null;
-  vid.style.display = 'none';
-  document.getElementById('stage_placeholder').style.display = '';
-  document.getElementById('btn_media').textContent = 'Start Wide Camera & Mic';
-  document.getElementById('btn_media').className = 'pri';
-  document.getElementById('vu_fill').style.width = '8%';
-  syncVideoUI();
-}
-
-function buildWideVideoConstraints() {
-  // Request natural full-sensor wide resolution WITHOUT forced cropped aspectRatio so phones & webcams stay wide & sharp
-  const base = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24 } };
-  if (selectedCamera.startsWith('device:')) {
-    const devId = selectedCamera.slice('device:'.length);
-    if (devId) base.deviceId = { exact: devId };
-  } else if (selectedCamera === 'facing:environment') {
-    base.facingMode = { ideal: 'environment' };
-  } else {
-    base.facingMode = { ideal: 'user' };
-  }
-  return base;
-}
-
-async function applyWideZoomAndFocus(videoTrack) {
-  if (!videoTrack || typeof videoTrack.getCapabilities !== 'function') return;
-  try {
-    const caps = videoTrack.getCapabilities();
-    const adv = [];
-    // Set hardware zoom to minimum (widest angle) if supported by the phone/webcam
-    if (caps.zoom && typeof caps.zoom.min === 'number') {
-      adv.push({ zoom: caps.zoom.min });
-    }
-    // Enable continuous autofocus for clear sharpness if supported
-    if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
-      adv.push({ focusMode: 'continuous' });
-    }
-    if (adv.length && typeof videoTrack.applyConstraints === 'function') {
-      await videoTrack.applyConstraints({ advanced: adv });
-    }
-  } catch (_) {}
-}
-
-window.toggleLocalMedia = async () => {
-  if (localStream) {
-    if (mediaRecorder && mediaRecorder.state === 'recording') stopSongRecording();
-    stopLocalMedia();
-    logEvent('Stopped local wide camera & microphone.');
-    renderAll();
-    return;
-  }
-  const note = document.getElementById('media_status_note');
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    note.textContent = 'Camera/Mic requires HTTPS or localhost browser access.';
-    return;
-  }
-  try {
-    // Automatic Musician Audio behind the scenes (never burdens participants with technical switches)
-    const musicianAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, sampleRate: 48000 };
-    try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: buildWideVideoConstraints(), audio: musicianAudio });
-    } catch (_) {
-      // Safe fallback for older phones / iOS Safari / strict webcams
-      const fallbackVideo = selectedCamera === 'facing:environment' ? { facingMode: 'environment' } : { facingMode: 'user' };
-      try {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: fallbackVideo, audio: true });
-      } catch (_e2) {
-        localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      }
-    }
-
-    const vTrack = localStream.getVideoTracks()[0];
-    await applyWideZoomAndFocus(vTrack);
-
-    const vid = document.getElementById('local_video');
-    vid.srcObject = localStream;
-    vid.style.display = 'block';
-    document.getElementById('stage_placeholder').style.display = 'none';
-    document.getElementById('btn_media').textContent = 'Stop Camera & Mic';
-    document.getElementById('btn_media').className = 'danger';
-
-    await refreshCameraList();
-
-    vuAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = vuAudioCtx.createMediaStreamSource(localStream);
-    const analyser = vuAudioCtx.createAnalyser();
-    analyser.fftSize = 256;
-    src.connect(analyser);
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    vuTimer = setInterval(() => {
-      analyser.getByteFrequencyData(data);
-      const avg = data.reduce((a, b) => a + b, 0) / data.length;
-      document.getElementById('vu_fill').style.width = Math.min(100, Math.max(6, Math.round((avg / 90) * 100))) + '%';
-    }, 70);
-
-    const vs = vTrack && vTrack.getSettings ? vTrack.getSettings() : {};
-    const camLabel = (vTrack && vTrack.label) || (selectedCamera === 'facing:environment' ? 'Rear Camera' : 'Front Camera');
-    note.textContent = `Wide Stream Active: ${camLabel} (${vs.width || 'auto'}×${vs.height || 'auto'}) · Auto Focus & Wide View`;
-    logEvent(`Wide camera started: ${camLabel} (${vs.width || 'auto'}×${vs.height || 'auto'}).`);
-    renderAll();
-  } catch (err) {
-    note.innerHTML = `<span style="color:#b45309">Camera/mic blocked or unavailable (${e(err.name || 'blocked')}). Allow permission in your browser or use <b>Test Stage Audio</b>.</span>`;
-  }
+  if (ws) { try { ws.close(); } catch (_e) {} }
+  window.location.href = 'index.html';
 };
 
-// LOCAL ON-DEVICE SONG RECORDER (MediaRecorder -> Direct Device Download, 0 Cloud Storage)
-function pickSupportedMime(mode) {
-  if (typeof MediaRecorder === 'undefined') return '';
-  const list = mode === 'audio'
+// ============================================================================
+// ON-DEVICE LOCAL SONG RECORDING (0 CLOUD STORAGE, SAVES DIRECT TO DOWNLOADS)
+// ============================================================================
+window.toggleSongRecording = async (kind) => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    window.stopSongRecording();
+    return;
+  }
+  if (!localStream) {
+    const ok = await startLocalCameraAndMic(false);
+    if (!ok || !localStream) return;
+  }
+  let recStream = localStream;
+  if (kind === 'audio') {
+    recStream = new MediaStream(localStream.getAudioTracks());
+  }
+  if (!recStream.getTracks().length) return;
+
+  const candidates = kind === 'audio'
     ? ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm']
-    : ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
-  return list.find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
-}
-
-function stopSongRecording() {
-  if (recTimerId) { clearInterval(recTimerId); recTimerId = null; }
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    try { mediaRecorder.stop(); } catch (_) {}
-  }
-}
-
-window.toggleSongRecording = async (mode = 'video') => {
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    stopSongRecording();
-    return;
-  }
-  if (typeof MediaRecorder === 'undefined') {
-    logEvent('Local recording is not supported by this browser.');
-    renderAll();
-    return;
-  }
-
-  let captureStream = null;
-  if (mode === 'video') {
-    if (!localStream) await window.toggleLocalMedia();
-    if (!localStream) {
-      logEvent('Start Camera & Mic first to record local video (or use Record Audio Only with Test Stage Audio).');
-      renderAll();
-      return;
-    }
-    captureStream = localStream;
-  } else {
-    if (localStream && localStream.getAudioTracks().length) {
-      captureStream = new MediaStream(localStream.getAudioTracks());
-    } else {
-      if (!backingPlaying) window.toggleBackingTone();
-      if (backingDest && backingDest.stream) captureStream = backingDest.stream;
+    : ['video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
+  let mime = '';
+  for (const c of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c)) {
+      mime = c;
+      break;
     }
   }
 
-  if (!captureStream) {
-    logEvent('No active audio/video stream available for local recording.');
-    renderAll();
-    return;
-  }
-
-  const cur = getActiveSingerObj();
-  recSingerName = cur ? cur.name : 'SINGER';
-  recSongTitle = (cur && cur.songs && cur.songs[STATE.round]) || 'SONG';
-  recMode = mode;
-  recChunks = [];
-  recSeconds = 0;
-
-  const mimeType = pickSupportedMime(mode);
+  recordedChunks = [];
   try {
-    mediaRecorder = mimeType ? new MediaRecorder(captureStream, { mimeType }) : new MediaRecorder(captureStream);
-  } catch (_) {
-    mediaRecorder = new MediaRecorder(captureStream);
+    mediaRecorder = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
+  } catch (_e) {
+    return;
   }
 
+  const ext = (mime || '').includes('mp4') ? (kind === 'audio' ? 'm4a' : 'mp4') : 'webm';
   mediaRecorder.ondataavailable = (ev) => {
-    if (ev.data && ev.data.size > 0) recChunks.push(ev.data);
+    if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
   };
-
   mediaRecorder.onstop = () => {
-    if (recTimerId) { clearInterval(recTimerId); recTimerId = null; }
-    const blobType = (mediaRecorder && mediaRecorder.mimeType) || (recMode === 'audio' ? 'audio/webm' : 'video/webm');
-    const blob = new Blob(recChunks, { type: blobType });
-    const ext = blobType.includes('mp4') ? (recMode === 'audio' ? 'm4a' : 'mp4') : 'webm';
-    const clean = s => String(s || '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 26);
-    const fileName = `SFH_${clean(recSingerName)}_${clean(recSongTitle)}.${ext}`;
-    const url = URL.createObjectURL(blob);
-    const kb = Math.max(1, Math.round(blob.size / 1024));
-    const sizeLabel = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
-
-    SAVED_RECORDINGS.unshift({ fileName, singer: recSingerName, duration: fmtMMSS(recSeconds), sizeLabel, url, isAudio: recMode === 'audio' });
-    // Trigger automatic direct local download to user's device (zero cloud upload!)
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-
-    logEvent(`Saved local recording "${fileName}" (${sizeLabel}) directly to device Downloads (0 cloud storage).`);
-    mediaRecorder = null;
+    clearInterval(recTimerInt);
+    recTimerInt = null;
+    document.getElementById('rec_active_bar').classList.add('hidden');
+    if (recordedChunks.length) {
+      const blob = new Blob(recordedChunks, { type: mime || (kind === 'audio' ? 'audio/webm' : 'video/webm') });
+      const url = URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      const fileName = `SFH_${ME.name.replace(/\s+/g, '_')}_${stamp}.${ext}`;
+      localRecordings.unshift({ fileName, url, kind, sizeKb: Math.max(1, Math.round(blob.size / 1024)) });
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => a.remove(), 300);
+      renderLocalRecordings();
+    }
     renderAll();
   };
 
   mediaRecorder.start(500);
-  recTimerId = setInterval(() => {
-    recSeconds++;
-    renderAll();
-  }, 1000);
-
-  logEvent(`Started local on-device ${mode} recording for ${recSingerName} (0 cloud bandwidth).`);
+  recStartedAt = Date.now();
+  document.getElementById('rec_active_bar').classList.remove('hidden');
+  clearInterval(recTimerInt);
+  recTimerInt = setInterval(() => {
+    const sec = Math.floor((Date.now() - recStartedAt) / 1000);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    document.getElementById('rec_timer_lbl').textContent = `${mm}:${ss}`;
+  }, 500);
   renderAll();
 };
 
-window.previewSavedRecording = (idx) => {
-  const rec = SAVED_RECORDINGS[idx];
-  if (!rec) return;
-  const old = document.getElementById('sfh_rec_preview_modal');
-  if (old) old.remove();
-  const wrap = document.createElement('div');
-  wrap.id = 'sfh_rec_preview_modal';
-  wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.72);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px';
-  wrap.onclick = (ev) => { if (ev.target === wrap) wrap.remove(); };
-  wrap.innerHTML = `
-    <div style="background:#fff;border-radius:12px;padding:14px;max-width:560px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,0.3)">
-      <div class="row" style="justify-content:space-between;margin-bottom:8px">
-        <b style="color:var(--ac)">${e(rec.fileName)}</b>
-        <button onclick="document.getElementById('sfh_rec_preview_modal').remove()">Close</button>
-      </div>
-      ${rec.isAudio
-        ? `<audio controls autoplay src="${rec.url}" style="width:100%"></audio>`
-        : `<video controls autoplay playsinline src="${rec.url}" style="width:100%;max-height:65vh;border-radius:8px;background:#061224"></video>`}
-      <div class="m" style="margin-top:6px">Stored strictly in your browser/device Downloads — zero cloud storage used.</div>
-    </div>
-  `;
-  document.body.appendChild(wrap);
-};
-
-window.clearSavedRecordings = () => {
-  SAVED_RECORDINGS.forEach(r => { try { URL.revokeObjectURL(r.url); } catch (_) {} });
-  SAVED_RECORDINGS = [];
-  renderAll();
-};
-
-// ============================================================================
-// BANDWIDTH CALCULATOR
-// ============================================================================
-window.recalcBandwidth = () => {
-  const mbps = parseFloat(document.getElementById('sel_quality').value) || 0.82;
-  const participants = Math.max(2, parseInt(document.getElementById('inp_part').value, 10) || 25);
-  const hrs = Math.max(1, parseFloat(document.getElementById('inp_hrs').value) || 50);
-  const totalGB = Math.round((participants - 1) * hrs * mbps * 0.45);
-  const pct = Math.min(100, Math.round((totalGB / 1000) * 100));
-  const extraGB = Math.max(0, totalGB - 1000);
-  const extraINR = Math.round(extraGB * 0.05 * 86);
-
-  const fill = document.getElementById('bw_fill');
-  fill.style.width = pct + '%';
-  fill.classList.toggle('warn', totalGB > 900);
-
-  document.getElementById('bw_used_txt').innerHTML = `<b>${totalGB} GB</b> / 1,000 GB Free`;
-  const headEl = document.getElementById('bw_headroom_txt');
-  const pill = document.getElementById('cost_pill');
-  if (extraGB === 0) {
-    headEl.style.color = '#15803d';
-    headEl.textContent = `${1000 - totalGB} GB free margin left`;
-    pill.className = 'badge badge-ok';
-    pill.textContent = '₹0 / month';
-  } else {
-    headEl.style.color = '#b45309';
-    headEl.textContent = `+${extraGB} GB over free tier`;
-    pill.className = 'badge badge-warn';
-    pill.textContent = `~₹${extraINR} / month`;
+window.stopSongRecording = () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    try { mediaRecorder.stop(); } catch (_e) {}
   }
 };
+
+function renderLocalRecordings() {
+  const card = document.getElementById('local_recs_card');
+  const list = document.getElementById('local_recs_list');
+  if (!localRecordings.length) {
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  list.innerHTML = localRecordings.map((r) => `
+    <div class="row" style="justify-content:space-between;padding:6px 8px;border:1px solid var(--bd);border-radius:8px;margin-bottom:6px;background:#f8fafc">
+      <div style="min-width:0">
+        <div style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(r.fileName)}</div>
+        <div class="m">${r.kind === 'audio' ? 'Audio' : 'Video'} · ${r.sizeKb} KB · Saved on your device</div>
+      </div>
+      <a href="${r.url}" download="${e(r.fileName)}" style="font-size:12px;font-weight:700;padding:4px 9px;border:1px solid var(--bd);border-radius:7px;background:#fff">Download</a>
+    </div>
+  `).join('');
+}
+
+// ============================================================================
+// SUBTLE AUDIO REACTION SYNTH (ZERO EXTERNAL DEPENDENCIES)
+// ============================================================================
+function playReactionSynth(label) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!sfxAudioCtx) sfxAudioCtx = new AudioCtx();
+    if (sfxAudioCtx.state === 'suspended') sfxAudioCtx.resume();
+    const now = sfxAudioCtx.currentTime;
+    const isLong = /applause|bravo/i.test(String(label || ''));
+    const count = isLong ? 7 : 2;
+    for (let i = 0; i < count; i++) {
+      const start = now + i * (isLong ? 0.085 : 0.09);
+      const len = Math.floor(sfxAudioCtx.sampleRate * 0.07);
+      const buf = sfxAudioCtx.createBuffer(1, len, sfxAudioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let j = 0; j < len; j++) {
+        data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (len * 0.25));
+      }
+      const src = sfxAudioCtx.createBufferSource();
+      src.buffer = buf;
+      const bp = sfxAudioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1100 + Math.random() * 400;
+      const g = sfxAudioCtx.createGain();
+      g.gain.setValueAtTime(0.16, start);
+      g.gain.exponentialRampToValueAtTime(0.001, start + 0.07);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(sfxAudioCtx.destination);
+      src.start(start);
+    }
+  } catch (_e) {}
+}
+
+// ============================================================================
+// ZERO-FLICKER DOM SYNC & RENDER
+// ============================================================================
+function getStreamForPeer(peerId) {
+  if (peerId === ME.peerId) return localStream;
+  return remoteStreams.get(peerId) || null;
+}
+
+function syncMainVideoElement() {
+  const frame = document.getElementById('main_stage_frame');
+  const video = document.getElementById('main_stage_video');
+  const ph = document.getElementById('main_stage_placeholder');
+  const mainPeer = getPeerById(ROOM.mainVideoPeerId) || ROOM.peers[0] || null;
+
+  frame.classList.toggle('portrait-box', frameMode === 'portrait');
+  frame.classList.toggle('speaking-ring', Boolean(mainPeer && mainPeer.speaking));
+  video.classList.toggle('fit-cover', frameMode === 'fill');
+
+  const isLocalMain = Boolean(mainPeer && mainPeer.peerId === ME.peerId);
+  video.classList.toggle('mirrored', isLocalMain && mirrorVideo);
+
+  const stream = mainPeer ? getStreamForPeer(mainPeer.peerId) : null;
+  const hasLiveVideo = Boolean(mainPeer && mainPeer.camOn && stream && stream.getVideoTracks().some(t => t.readyState === 'live' && t.enabled));
+
+  if (hasLiveVideo) {
+    if (video.srcObject !== stream) {
+      video.srcObject = stream;
+    }
+    video.muted = true; // Remote audio plays cleanly via dedicated audio elements so switching video never cuts audio
+    video.play().catch(() => {});
+    video.style.display = 'block';
+    ph.style.display = 'none';
+  } else {
+    if (video.srcObject) video.srcObject = null;
+    video.style.display = 'none';
+    ph.style.display = 'flex';
+    document.getElementById('main_stage_avatar').textContent = mainPeer ? initials(mainPeer.name) : 'SFH';
+    document.getElementById('main_stage_ph_name').textContent = mainPeer ? mainPeer.name : 'Waiting for Singer';
+    document.getElementById('main_stage_ph_sub').textContent = mainPeer
+      ? (mainPeer.camOn ? 'Connecting live video…' : 'Camera is off (listening)')
+      : 'Waiting for someone to join Stage';
+  }
+}
+
+function syncVideoSliderDOM() {
+  const slider = document.getElementById('video_slider');
+  const emptyEl = document.getElementById('video_slider_empty');
+  const camPeers = ROOM.peers.filter(p => p.camOn);
+  const hostCanClick = isHostUiActive();
+
+  document.getElementById('slider_count').textContent = camPeers.length;
+  document.getElementById('slider_hint').textContent = hostCanClick
+    ? 'Tap any camera to switch Main Screen'
+    : 'Online members with Camera On';
+
+  emptyEl.classList.toggle('hidden', camPeers.length > 0);
+
+  const desiredIds = new Set(camPeers.map(p => p.peerId));
+  // Remove stale tiles
+  for (const child of [...slider.children]) {
+    if (!desiredIds.has(child.dataset.peerId)) {
+      const v = child.querySelector('video');
+      if (v) v.srcObject = null;
+      child.remove();
+    }
+  }
+
+  camPeers.forEach(peer => {
+    let tile = slider.querySelector(`.slider-tile[data-peer-id="${peer.peerId}"]`);
+    if (!tile) {
+      tile = document.createElement('div');
+      tile.className = 'slider-tile';
+      tile.dataset.peerId = peer.peerId;
+      tile.innerHTML = `
+        <div class="slider-video-box">
+          <video autoplay playsinline muted></video>
+          <div class="slider-avatar-mini">${e(initials(peer.name))}</div>
+        </div>
+        <div class="slider-meta">
+          <div class="slider-name"></div>
+          <div class="slider-sub"></div>
+        </div>
+      `;
+      slider.appendChild(tile);
+    }
+
+    const isMain = peer.peerId === ROOM.mainVideoPeerId;
+    const isMe = peer.peerId === ME.peerId;
+    tile.classList.toggle('is-main', isMain);
+    tile.classList.toggle('is-speaking', Boolean(peer.speaking));
+    tile.classList.toggle('clickable', hostCanClick);
+    tile.onclick = hostCanClick ? () => window.switchMainVideo(peer.peerId) : null;
+
+    const vid = tile.querySelector('video');
+    const av = tile.querySelector('.slider-avatar-mini');
+    const stream = getStreamForPeer(peer.peerId);
+    const hasVideo = Boolean(stream && stream.getVideoTracks().some(t => t.readyState === 'live' && t.enabled));
+
+    vid.classList.toggle('mirrored', isMe && mirrorVideo);
+    if (hasVideo) {
+      if (vid.srcObject !== stream) vid.srcObject = stream;
+      vid.play().catch(() => {});
+      vid.style.display = 'block';
+      av.style.display = 'none';
+    } else {
+      if (vid.srcObject) vid.srcObject = null;
+      vid.style.display = 'none';
+      av.style.display = 'flex';
+    }
+
+    tile.querySelector('.slider-name').textContent = peer.name + (isMe ? ' (You)' : '');
+    const subEl = tile.querySelector('.slider-sub');
+    if (peer.speaking) {
+      subEl.innerHTML = `<span style="color:#15803d;font-weight:800;display:inline-flex;align-items:center;gap:4px"><span class="talk-dot"></span>Talking</span><span>${isMain ? 'Main' : ''}</span>`;
+    } else if (isMain) {
+      subEl.innerHTML = `<span style="color:#0284c7;font-weight:800">On Main</span><span>${peer.role === 'host' ? 'Host' : ''}</span>`;
+    } else {
+      subEl.innerHTML = `<span>${peer.role === 'host' ? 'Host' : 'Camera On'}</span><span>${isPeerMicAllowed(peer) ? '' : 'Muted'}</span>`;
+    }
+  });
+}
+
+function renderAll() {
+  const mainPeer = getPeerById(ROOM.mainVideoPeerId) || ROOM.peers[0] || null;
+  const myPeer = getMyPeer();
+  const talkingPeers = ROOM.peers.filter(p => p.speaking);
+
+  // Main Screen info bar (below video)
+  document.getElementById('main_name_lbl').textContent = mainPeer
+    ? mainPeer.name + (mainPeer.peerId === ME.peerId ? ' (You)' : '')
+    : 'Waiting for Stage';
+
+  const roleBadge = document.getElementById('main_role_badge');
+  if (mainPeer) {
+    roleBadge.textContent = mainPeer.role === 'host' ? 'Host · Main Screen' : 'On Main Screen';
+    roleBadge.className = `badge ${mainPeer.peerId === ME.peerId ? 'badge-ok' : 'badge-info'}`;
+    roleBadge.classList.remove('hidden');
+  } else {
+    roleBadge.classList.add('hidden');
+  }
+
+  // Real-time Talking Recognition Badge
+  const talkBadge = document.getElementById('talking_now_badge');
+  if (talkingPeers.length) {
+    talkBadge.textContent = `Talking: ${talkingPeers.map(p => p.name).join(', ')}`;
+    talkBadge.classList.remove('hidden');
+  } else {
+    talkBadge.classList.add('hidden');
+  }
+
+  // Brief clap pulse
+  const pulseBadge = document.getElementById('pulse_badge');
+  if (ROOM.lastPulse && Date.now() - ROOM.lastPulse.ts < 4500) {
+    pulseBadge.textContent = ROOM.lastPulse.text;
+    pulseBadge.classList.remove('hidden');
+  } else {
+    pulseBadge.classList.add('hidden');
+  }
+
+  // Quick Switch Video button (Host only, enabled when >=2 peers online)
+  const btnQuickSwitch = document.getElementById('btn_quick_switch');
+  btnQuickSwitch.disabled = ROOM.peers.length < 2;
+
+  // Essential controls state
+  const btnMic = document.getElementById('btn_mic_toggle');
+  const hostMutedMe = Boolean(myPeer && myPeer.role !== 'host' && (myPeer.hostMuted || (!ROOM.allAudienceMicsOpen && ROOM.mainVideoPeerId !== ME.peerId)));
+  if (hostMutedMe) {
+    btnMic.textContent = 'Muted by Host';
+    btnMic.className = '';
+    btnMic.disabled = true;
+  } else {
+    btnMic.disabled = false;
+    btnMic.textContent = ME.selfMuted ? 'Mic Muted' : 'Mic On';
+    btnMic.className = ME.selfMuted ? '' : 'ok';
+  }
+
+  const btnCam = document.getElementById('btn_cam_toggle');
+  btnCam.textContent = ME.camOn ? 'Video On' : 'Video Off';
+  btnCam.className = ME.camOn ? 'sky' : '';
+
+  document.getElementById('btn_flip_cam').classList.toggle('hidden', !ME.camOn);
+
+  const isRec = Boolean(mediaRecorder && mediaRecorder.state === 'recording');
+  const btnRec = document.getElementById('btn_rec_song');
+  const amIOnMain = Boolean(ME.peerId && ROOM.mainVideoPeerId === ME.peerId);
+  btnRec.classList.toggle('hidden', !(amIOnMain || ME.role === 'host' || isRec));
+  btnRec.textContent = isRec ? 'Stop Recording' : 'Record My Song';
+  btnRec.className = isRec ? 'danger' : 'soft';
+
+  // Sync live video elements without flicker
+  syncMainVideoElement();
+  syncVideoSliderDOM();
+
+  // 3. Who's Listening (Camera Off) & Who's Online
+  const listeners = ROOM.peers.filter(p => !p.camOn);
+  document.getElementById('online_count').textContent = ROOM.peers.length;
+  document.getElementById('listening_count_lbl').textContent = listeners.length
+    ? `${listeners.length} listening (camera off)`
+    : 'All online cameras on';
+
+  const listSec = document.getElementById('listening_section');
+  listSec.classList.toggle('hidden', listeners.length === 0);
+  document.getElementById('listening_grid').innerHTML = listeners.map(p => `
+    <div class="online-chip ${p.speaking ? 'is-speaking' : ''} ${p.peerId === ROOM.mainVideoPeerId ? 'is-main' : ''}">
+      <span class="chip-av">${e(initials(p.name))}</span>
+      <span>${e(p.name)}${p.peerId === ME.peerId ? ' (You)' : ''}</span>
+      <span class="chip-status">${p.speaking ? '· Talking' : '· Listening'}</span>
+    </div>
+  `).join('');
+
+  document.getElementById('online_grid').innerHTML = ROOM.peers.length
+    ? ROOM.peers.map(p => `
+      <div class="online-chip ${p.speaking ? 'is-speaking' : ''} ${p.peerId === ROOM.mainVideoPeerId ? 'is-main' : ''}">
+        <span class="chip-av">${e(initials(p.name))}</span>
+        <span>${e(p.name)}${p.peerId === ME.peerId ? ' (You)' : ''}</span>
+        <span class="chip-status">· ${p.speaking ? 'Talking' : (p.peerId === ROOM.mainVideoPeerId ? 'Main Screen' : (p.camOn ? 'Camera On' : 'Listening'))}</span>
+      </div>
+    `).join('')
+    : '<span class="m">Connecting to Stage…</span>';
+
+  // Host Sidebar (only updated/visible for Superadmin Host)
+  if (ME.role === 'host') {
+    const btnAllMics = document.getElementById('btn_host_all_mics');
+    btnAllMics.textContent = ROOM.allAudienceMicsOpen ? 'Mute All Audience' : 'Open All Mics (Gap)';
+    btnAllMics.className = ROOM.allAudienceMicsOpen ? 'warn' : 'ok';
+
+    const btnAutoSw = document.getElementById('btn_auto_switch');
+    btnAutoSw.textContent = `Auto-Switch Speaker: ${ROOM.autoSwitchSpeaker ? 'ON' : 'OFF'}`;
+    btnAutoSw.className = ROOM.autoSwitchSpeaker ? 'sky' : 'soft';
+
+    document.getElementById('btn_frame_mode').textContent = `Frame: ${frameMode === 'wide' ? 'Wide Uncropped' : (frameMode === 'portrait' ? 'Portrait Fit' : 'Fill')}`;
+    document.getElementById('btn_mirror_mode').textContent = `Mirror: ${mirrorVideo ? 'ON' : 'OFF'}`;
+
+    document.getElementById('roster_count').textContent = ROOM.peers.length;
+    document.getElementById('host_talking_summary').textContent = talkingPeers.length
+      ? `Talking: ${talkingPeers.map(p => p.name).join(', ')}`
+      : 'No one talking';
+
+    document.getElementById('host_roster_list').innerHTML = ROOM.peers.length
+      ? ROOM.peers.map(p => {
+          const isMain = p.peerId === ROOM.mainVideoPeerId;
+          const micLive = isPeerMicAllowed(p);
+          return `
+            <div class="roster-row ${isMain ? 'is-main' : ''} ${p.speaking ? 'is-speaking' : ''}">
+              <div style="min-width:0">
+                <div style="font-weight:800;font-size:13px">${e(p.name)} ${p.role === 'host' ? '<span class="badge badge-info">Host</span>' : ''} ${isMain ? '<span class="badge badge-ok">Main</span>' : ''} ${p.speaking ? '<span class="badge badge-talk">Talking</span>' : ''}</div>
+                <div class="m">${p.camOn ? 'Camera ON' : 'Listening (Camera Off)'} · ${micLive ? 'Mic Live' : 'Mic Muted'}</div>
+              </div>
+              <div class="row" style="gap:5px">
+                <button class="${isMain ? 'pri' : 'soft'}" style="padding:4px 9px;font-size:11.5px" ${isMain ? 'disabled' : ''} onclick="switchMainVideo('${e(p.peerId)}')">${isMain ? 'On Main' : 'Show on Main'}</button>
+                ${p.role !== 'host' ? `<button style="padding:4px 9px;font-size:11.5px" onclick="hostTogglePeerMute('${e(p.peerId)}', ${!p.hostMuted})">${p.hostMuted ? 'Unmute' : 'Mute'}</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')
+      : '<div class="m">Waiting for participants to join Stage.</div>';
+  }
+}
+
+window.addEventListener('beforeunload', () => {
+  wsStopped = true;
+  if (ws) { try { ws.close(); } catch (_e) {} }
+});
 </script>
 </body>
 </html>
