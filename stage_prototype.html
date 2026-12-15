@@ -41,7 +41,7 @@
   button.soft{background:var(--ac-soft);color:var(--ac);border-color:#bfd8f5}
   button.active-tab{background:var(--ac);color:#fff;border-color:var(--ac)}
 
-  main{max-width:1180px;margin:0 auto;padding:12px 12px 48px}
+  main{width:100%;box-sizing:border-box;padding:12px 12px 48px}
   .m{color:var(--mut);font-size:12px}
   .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .c{background:var(--c);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:11px;box-shadow:0 1px 4px rgba(15,23,42,.04)}
@@ -55,7 +55,7 @@
   .badge-talk{background:#15803d;color:#fff;border:1px solid #166534;box-shadow:0 0 0 2px rgba(21,128,61,.18)}
 
   .layout-host{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.95fr);gap:12px;align-items:start}
-  .layout-participant{max-width:740px;margin:0 auto}
+  .layout-participant{width:100%}
   @media(max-width:920px){.layout-host{grid-template-columns:1fr}}
 
   /* CLEAR, UNOBSTRUCTED MAIN SCREEN (ZERO OVERLAYS BLOCKING THE FACE) */
