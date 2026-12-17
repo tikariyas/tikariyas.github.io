@@ -1235,14 +1235,142 @@ window.submitLiveBallot = async (kind, targetSinger, score, round = 1) => {
   }
 };
 
-window.openZoomDirect = () => {
-  if (!CONF.zoom) return;
-  closeModal();
-  window.open(CONF.zoom, '_blank', 'noopener');
+function normalizeZoomUrl(raw) {
+  let u = String(raw || '').trim();
+  if (!u) return '';
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) {
+    u = 'https://' + u.replace(/^\/+/, '');
+  }
+  return u;
+}
+
+function isIOSDevice() {
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function isStandalonePWA() {
+  return Boolean((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true);
+}
+
+function showZoomFallbackModal(zoomUrl) {
+  const m = $('#custom-modal');
+  if (!m) return;
+  const body = $('#custom-modal-body');
+  if (!body) return;
+  body.innerHTML = `
+    <div style="text-align:center">
+      <h3 style="margin:0 0 8px;text-align:center">Open Zoom Meeting</h3>
+      <p class="m" style="margin:0 0 14px;line-height:1.45">
+        If Zoom did not open automatically on your device, tap the button below to launch the Zoom app.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:stretch">
+        <a class="zm pri" href="${e(zoomUrl)}" target="_blank" rel="noopener" onclick="closeModal()" style="padding:11px 14px;font-size:15px;font-weight:700;text-align:center;border-radius:8px;background:var(--btn-pri-bg);color:#fff;text-decoration:none">Open Zoom App Now</a>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:2px">
+          <button onclick="copyZoomLinkFallback()">Copy Zoom Link</button>
+          <button onclick="closeModal()">Close</button>
+        </div>
+      </div>
+    </div>
+  `;
+  m.style.display = 'flex';
+}
+
+window.copyZoomLinkFallback = async () => {
+  const zoomUrl = normalizeZoomUrl(CONF && CONF.zoom);
+  if (!zoomUrl) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(zoomUrl);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = zoomUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showNotice('Zoom link copied! Paste it in Safari or the Zoom app if needed.');
+  } catch (_ce) {
+    showNotice(zoomUrl, 'Zoom Link');
+  }
 };
 
+window.openZoomDirect = () => {
+  const zoomUrl = normalizeZoomUrl(CONF && CONF.zoom);
+  if (!zoomUrl) return;
+  closeModal();
+  const inIframe = window.self !== window.top;
+  if (isIOSDevice() && isStandalonePWA() && !inIframe) {
+    window.location.assign(zoomUrl);
+    return;
+  }
+  const pop = window.open(zoomUrl, '_blank');
+  if (pop) {
+    try { pop.opener = null; } catch (_oe) {}
+    return;
+  }
+  if (!inIframe) {
+    window.location.assign(zoomUrl);
+  }
+  showZoomFallbackModal(zoomUrl);
+};
+
+async function recordZoomQueueEntry(singerName, todayStr, now, schedStart, cutoffMs, sc) {
+  if (!singerName || !U) return;
+  const entryTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+  const eligible = (sc.forceLiveOverride || now.getTime() < schedStart.getTime()) ? true : (now.getTime() <= cutoffMs);
+  const entryDocId = `${todayStr}_${U.uid}`;
+  const clearedCutoff = Math.max(
+    (LIVE_SESSION && LIVE_SESSION.sessionClearedAt) || 0,
+    (CONF && CONF.liveSession && CONF.liveSession.sessionClearedAt) || 0
+  );
+  const writePlan = async () => {
+    const planRef = doc(fs, 'plans', entryDocId);
+    const planSnap = await getDoc(planRef);
+    const existingPlan = planSnap.exists() ? planSnap.data() : {};
+    const prevZoomTs = existingPlan.zoomTs || 0;
+    if (!existingPlan.zoomEntered || prevZoomTs <= clearedCutoff) {
+      await setDoc(planRef, {
+        uid: U.uid,
+        date: todayStr,
+        singer: singerName,
+        songs: Array.isArray(existingPlan.songs) ? existingPlan.songs : [],
+        note: existingPlan.note || '',
+        ts: existingPlan.ts || now.getTime(),
+        upd: now.getTime(),
+        zoomEntered: true,
+        zoomEntryTime: entryTimeStr,
+        zoomTs: now.getTime(),
+        zoomEligible: eligible
+      }, { merge: true });
+    }
+  };
+  const writeZoomEntry = async () => {
+    const entryRef = doc(fs, 'zoom_entries', entryDocId);
+    const existingSnap = await getDoc(entryRef);
+    const prevZDocTs = existingSnap.exists() ? (existingSnap.data().ts || 0) : 0;
+    if (!existingSnap.exists() || prevZDocTs <= clearedCutoff) {
+      await setDoc(entryRef, {
+        uid: U.uid,
+        date: todayStr,
+        singer: singerName,
+        entryTime: entryTimeStr,
+        ts: now.getTime(),
+        eligible
+      });
+    }
+  };
+  try {
+    await Promise.allSettled([writePlan(), writeZoomEntry()]);
+  } catch (ze) {
+    console.warn('Zoom entry auto-queue warning:', ze);
+  }
+}
+
 window.joinZoom = async () => {
-  if (!CONF.zoom) return;
+  const zoomUrl = normalizeZoomUrl(CONF && CONF.zoom);
+  if (!zoomUrl) return;
   const singerName = canonSinger((P && P.singer) || (P && P.name) || (U && U.displayName) || '');
   const todayStr = (LIVE_SESSION && LIVE_SESSION.active && LIVE_SESSION.date) ? LIVE_SESSION.date : tdy();
   const now = new Date();
@@ -1290,54 +1418,26 @@ window.joinZoom = async () => {
     return;
   }
 
-  if (singerName && U) {
-    const entryTimeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-    const eligible = (sc.forceLiveOverride || now.getTime() < schedStart.getTime()) ? true : (now.getTime() <= cutoffMs);
-    const entryDocId = `${todayStr}_${U.uid}`;
-    const clearedCutoff = Math.max(
-      (LIVE_SESSION && LIVE_SESSION.sessionClearedAt) || 0,
-      (CONF && CONF.liveSession && CONF.liveSession.sessionClearedAt) || 0
-    );
-    try {
-      const planRef = doc(fs, 'plans', entryDocId);
-      const planSnap = await getDoc(planRef);
-      const existingPlan = planSnap.exists() ? planSnap.data() : {};
-      const prevZoomTs = existingPlan.zoomTs || 0;
-      if (!existingPlan.zoomEntered || prevZoomTs <= clearedCutoff) {
-        await setDoc(planRef, {
-          uid: U.uid,
-          date: todayStr,
-          singer: singerName,
-          songs: Array.isArray(existingPlan.songs) ? existingPlan.songs : [],
-          note: existingPlan.note || '',
-          ts: existingPlan.ts || now.getTime(),
-          upd: now.getTime(),
-          zoomEntered: true,
-          zoomEntryTime: entryTimeStr,
-          zoomTs: now.getTime(),
-          zoomEligible: eligible
-        }, { merge: true });
-      }
-      try {
-        const entryRef = doc(fs, 'zoom_entries', entryDocId);
-        const existingSnap = await getDoc(entryRef);
-        const prevZDocTs = existingSnap.exists() ? (existingSnap.data().ts || 0) : 0;
-        if (!existingSnap.exists() || prevZDocTs <= clearedCutoff) {
-          await setDoc(entryRef, {
-            uid: U.uid,
-            date: todayStr,
-            singer: singerName,
-            entryTime: entryTimeStr,
-            ts: now.getTime(),
-            eligible
-          });
-        }
-      } catch (_ze) {}
-    } catch (ze) {
-      console.warn('Zoom entry auto-queue warning:', ze);
+  const inIframe = window.self !== window.top;
+  const iosStandalone = isIOSDevice() && isStandalonePWA();
+  const queuePromise = recordZoomQueueEntry(singerName, todayStr, now, schedStart, cutoffMs, sc);
+
+  if (!iosStandalone) {
+    // Call window.open synchronously inside the tap gesture (before any await) so iOS Safari does not block it
+    const pop = window.open(zoomUrl, '_blank');
+    if (pop) {
+      try { pop.opener = null; } catch (_oe) {}
+      await queuePromise;
+      return;
     }
   }
-  window.open(CONF.zoom, '_blank', 'noopener');
+
+  // Fallback for iOS standalone PWA or when iOS Safari popup blocker blocks window.open
+  await Promise.race([queuePromise, new Promise(res => setTimeout(res, 750))]);
+  if (!inIframe) {
+    try { window.location.assign(zoomUrl); } catch (_le) {}
+  }
+  showZoomFallbackModal(zoomUrl);
 };
 
 const STAGE_TESTER_NAMES = ['SUREKHA TIKARIYA'];
