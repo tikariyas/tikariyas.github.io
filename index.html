@@ -572,6 +572,59 @@ function isSelfOrFamily(voterRaw, candRaw) {
   return false;
 }
 
+function parseMonthLabelToYM(lbl) {
+  const raw = String(lbl || '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}$/.test(raw)) return raw;
+  const full = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+  const abbr = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  const m = raw.toLowerCase().match(/([a-z]{3,})\s*,?\s*(\d{4})/);
+  if (!m) return '';
+  let idx = full.indexOf(m[1]);
+  if (idx < 0) idx = abbr.indexOf(m[1].slice(0, 3));
+  if (idx < 0) return '';
+  return `${m[2]}-${String(idx + 1).padStart(2, '0')}`;
+}
+
+function nextMonthYM(ym) {
+  if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return '';
+  const [y, m] = ym.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+
+function getPreviousSOTMWinnerInfo(targetLabel = '') {
+  const somByYM = {};
+  const rawSom = (PUB && PUB.som) || {};
+  Object.entries(rawSom).forEach(([ym, nm]) => {
+    const cn = canonSinger(nm);
+    if (/^\d{4}-\d{2}$/.test(String(ym || '').trim()) && cn) somByYM[String(ym).trim()] = cn;
+  });
+  if (typeof SOTM_RESULT !== 'undefined' && SOTM_RESULT && SOTM_RESULT.winner && SOTM_RESULT.monthLabel) {
+    const rym = parseMonthLabelToYM(SOTM_RESULT.monthLabel);
+    const rw = canonSinger(SOTM_RESULT.winner);
+    if (rym && rw && !somByYM[rym]) somByYM[rym] = rw;
+  }
+  const curYM = nowM();
+  let targetYM = parseMonthLabelToYM(targetLabel);
+  if (!targetYM) {
+    targetYM = somByYM[curYM] ? (nextMonthYM(curYM) || curYM) : curYM;
+  } else if (somByYM[targetYM] && curYM > targetYM) {
+    targetYM = somByYM[curYM] ? (nextMonthYM(curYM) || curYM) : curYM;
+  }
+  const entries = Object.entries(somByYM).sort((a, b) => b[0].localeCompare(a[0]));
+  const prev = entries.find(([ym]) => ym < targetYM) || null;
+  if (!prev) return { ym: '', monthLabel: '', winner: '' };
+  const [pym, pwin] = prev;
+  return { ym: pym, monthLabel: fm(pym).toUpperCase(), winner: pwin };
+}
+
+function isPreviousSOTMWinner(name, targetLabel = '') {
+  const cn = canonSinger(name);
+  if (!cn) return false;
+  const prev = getPreviousSOTMWinnerInfo(targetLabel);
+  return Boolean(prev.winner && prev.winner === cn);
+}
+
 function sotdVoteStorageKey(dateStr) {
   const uid = (U && U.uid) || 'anon';
   return `sfh_sotd_voted_${normDate(dateStr || tdy())}_${uid}`;
@@ -660,6 +713,7 @@ const ABOUT = {
     rules: [
       "Join at least 3 sessions in a week to keep your stars. Joining fewer reduces one star unless you pre-intimate the admin for leave.",
       "Singers who enter after the arrival cutoff time can still sing, but are not eligible for Singer of the Day.",
+      "No Consecutive SOTM: A Singer of the Month (SOTM) winner cannot be chosen consecutively for the following month.",
       "Singer of the Month finalists receive a specially designed physical G-Clef Trophy."
     ],
     committee: ["RAJESH GARJE","SANTOSH BHAROTE","VIJAY SUTRAVE","SUREKHA TIKARIYA","MANOJ TIKARIYA","NITIN POL","SURESH GHADSING","SHILA RAITHATHA"]
@@ -3093,11 +3147,12 @@ function vHome(){
           <b>Your position</b>
           ${sk?(()=>{
             const myLeavesThisWeek = getLeavesForSingerInWeek(sk, getMondayOfWeek(tdy()));
+            const prevSotmCooldown = isPreviousSOTMWinner(sk);
             const leaveNote = myLeavesThisWeek.matchingLeaves.length
               ? `<br><span class="badge-leave" style="margin-top:3px;display:inline-block">Approved Leave (${myLeavesThisWeek.matchingLeaves.map(lv => lv.from === lv.to ? fd(lv.from) : `${fd(lv.from)}–${fd(lv.to)}`).join(', ')}) · No Star Deduction</span>`
               : '';
             return `<p class="big" style="margin:3px 0 2px 0">${e(sk)}${effSuper()?' <span style="font-size:12px;color:var(--ac);font-weight:700">(Superadmin)</span>':(effAdmin()?' <span style="font-size:12px;color:var(--ac);font-weight:700">(Admin)</span>':(effHost()?' <span style="font-size:12px;color:#0284c7;font-weight:700">(Host)</span>':''))}</p>
-          <p style="margin:2px 0 0 0;line-height:1.35">Your stars: <b>${s?s.t:0}</b>${(s&&s.t>=4)?' <span style="color:var(--ac);font-weight:600">– eligible for the Singer of the Month round</span>':''}${s&&s.d&&s.d.length?'<br><span class="m">Singer of the Day: '+s.d.map(fd).join(', ')+'</span>':''}${som.filter(x=>x[1]==sk).length?'<br>Singer of the Month: <b>'+som.filter(x=>x[1]==sk).map(x=>fm(x[0])).join(', ')+'</b>':''}${leaveNote}</p>`;
+          <p style="margin:2px 0 0 0;line-height:1.35">Your stars: <b>${s?s.t:0}</b>${(s&&s.t>=4)?(prevSotmCooldown?' <span style="color:#b45309;font-weight:600">– recent SOTM (not eligible consecutively)</span>':' <span style="color:var(--ac);font-weight:600">– eligible for the Singer of the Month round</span>'):''}${s&&s.d&&s.d.length?'<br><span class="m">Singer of the Day: '+s.d.map(fd).join(', ')+'</span>':''}${som.filter(x=>x[1]==sk).length?'<br>Singer of the Month: <b>'+som.filter(x=>x[1]==sk).map(x=>fm(x[0])).join(', ')+'</b>':''}${leaveNote}</p>`;
           })():'<p class="m" style="margin:3px 0 0">Your name is not linked yet. Please ask the host.</p>'}
         </div>
         <div class="ph" style="width:52px;height:52px;border-radius:50%;flex:none">
@@ -4858,7 +4913,7 @@ function vSotd(){
 
   let h=`<div class="c" style="border-left:4px solid #f59e0b;background:var(--ac-light)">
     <b>Singer of the Month Award Announcement</b>
-    <p class="m" style="margin:3px 0 0;line-height:1.5">Qualify with 4 stars to enter the monthly SOTM competition. Winner receives a custom-crafted stainless steel <b>G-Clef Memento Award</b> by Tikariya’s School of Music.</p>
+    <p class="m" style="margin:3px 0 0;line-height:1.5">Qualify with 4 stars to enter the monthly SOTM competition. Winner receives a custom-crafted stainless steel <b>G-Clef Memento Award</b> by Tikariya’s School of Music. <i>(An SOTM winner cannot be chosen consecutively in the following month.)</i></p>
   </div>`;
 
   h+=`<div class="c"><b>Singer of the Month</b>${somE.length?`<div class="tbl"><table><tr><th style="width:110px">Month</th><th>Winner</th><th>Declared</th></tr>${somE.slice(0,6).map(([m,n])=>`<tr><td><b>${e(fm(m))}</b></td><td><b>${e(n)}</b></td><td><span class="m">${somd[m]?fd(somd[m]):'-'}</span></td></tr>`).join('')}</table></div>`:'<p class="m">Not declared yet.</p>'}</div>`;
@@ -4888,8 +4943,9 @@ function vSotd(){
         const datesFormatted = rec.dates.length
           ? rec.dates.map(x => `<span style="white-space:nowrap">${fd(x.d)}${x.h === 'Special' ? ' <span class="m">(Spl)</span>' : x.h === 'Quiz' ? ' <span class="m">(Quiz)</span>' : ''}</span>`).join(', ')
           : '<span class="m">-</span>';
+        const prevSotmCooldown = isPreviousSOTMWinner(rec.name);
         return `<tr class="${rec.name === sk ? 'me' : ''}">
-          <td><b>${e(rec.name)}</b>${rec.genuineStars >= 4 ? ' <span class="badge-ok">Finalist</span>' : ''}</td>
+          <td><b>${e(rec.name)}</b>${rec.genuineStars >= 4 ? (prevSotmCooldown ? ' <span class="badge-warn" title="Won previous SOTM; cannot be chosen consecutively">Prev SOTM</span>' : ' <span class="badge-ok">Finalist</span>') : ''}</td>
           <td style="white-space:normal;min-width:160px;font-size:12px;line-height:1.4">${datesFormatted}</td>
           <td>${activeStarsHTML}${lostStarsHTML}${(!rec.genuineStars && !rec.lostCount) ? '<span class="m">-</span>' : ''}</td>
           <td class="n"><b>${rec.genuineStars}</b></td>
@@ -5796,9 +5852,10 @@ function vRules() {
     <div class="m" style="line-height:1.7;margin-top:6px">
       1. <b>Earning Stars:</b> Every time a singer is declared <b>Singer of the Day (SOTD)</b>, they earn <b>+1 star</b>.<br>
       2. <b>SOTM Qualification:</b> Reaching <b>4 stars</b> qualifies the participant to compete in the <b>Singer of the Month (SOTM)</b> finale.<br>
-      3. <b>Post-SOTM Reset:</b> After an SOTM winner is declared, all participants with <b>4 stars reset to 0 stars</b>. Participants with <b>1 to 3 stars are unaffected</b> and keep their exact stars.<br>
-      4. <b>Weekly Attendance Rule (Mon–Fri):</b> Attending fewer than <b>3 sessions</b> in a week deducts <b>1 star</b> (with a clear automated message sent to the participant). Missing 4 consecutive weeks (1 month) reduces 4 stars down to 0.<br>
-      5. <b>Exemptions:</b><br>
+      3. <b>No Consecutive SOTM Rule (Immediate Effect):</b> A participant chosen as <b>Singer of the Month (SOTM)</b> cannot be chosen consecutively in the following month.<br>
+      4. <b>Post-SOTM Reset:</b> After an SOTM winner is declared, all participants with <b>4 stars reset to 0 stars</b>. Participants with <b>1 to 3 stars are unaffected</b> and keep their exact stars.<br>
+      5. <b>Weekly Attendance Rule (Mon–Fri):</b> Attending fewer than <b>3 sessions</b> in a week deducts <b>1 star</b> (with a clear automated message sent to the participant). Missing 4 consecutive weeks (1 month) reduces 4 stars down to 0.<br>
+      6. <b>Exemptions:</b><br>
       &nbsp;&nbsp;• <i>Pre-Intimated Leave Exemption:</i> If a participant pre-intimates the admin about inability to join, it is counted as approved leave and <b>no star deduction applies</b>.<br>
       &nbsp;&nbsp;• <i>New Participant Exemption:</i> A new singer joining mid-week (e.g., on Friday for 1 day) keeps their earned star safe for that joining week.<br>
       &nbsp;&nbsp;• <i>Host Holiday Exemption:</i> If the host declares 1 holiday in a week, minimum attendance drops from 3 days to <b>2 days</b>.
@@ -7610,14 +7667,15 @@ window.mergeSingersInCloud = async (fromArg, toArg) => {
 };
 
 function getSOTMJudgeFinalists() {
+  const panelLbl = (SOTM_PANEL_CACHE && SOTM_PANEL_CACHE.monthLabel) || '';
   const fromPanel = (SOTM_PANEL_CACHE && Array.isArray(SOTM_PANEL_CACHE.finalists) && SOTM_PANEL_CACHE.finalists.length)
-    ? SOTM_PANEL_CACHE.finalists.map(f => canonSinger(f.name)).filter(Boolean)
+    ? SOTM_PANEL_CACHE.finalists.map(f => canonSinger(f.name)).filter(nm => nm && !isPreviousSOTMWinner(nm, panelLbl))
     : [];
   if (fromPanel.length) return [...new Set(fromPanel)];
   const fourStar = Object.entries((PUB && PUB.stars) || {})
     .filter(([, o]) => (o && o.t >= 4))
     .map(([nm]) => canonSinger(nm))
-    .filter(Boolean)
+    .filter(nm => nm && !isPreviousSOTMWinner(nm, panelLbl))
     .sort();
   return [...new Set(fourStar)];
 }
@@ -7632,10 +7690,11 @@ window.openApprovedJudges = async () => {
 
 window.syncJudgeFinalistsFromStars = async () => {
   if (!IS_SUPER) return;
+  const panelLbl = (SOTM_PANEL_CACHE && SOTM_PANEL_CACHE.monthLabel) || fm(nowM()).toUpperCase();
   const fourStar = Object.entries((PUB && PUB.stars) || {})
     .filter(([, o]) => (o && o.t >= 4))
     .map(([nm]) => canonSinger(nm))
-    .filter(Boolean)
+    .filter(nm => nm && !isPreviousSOTMWinner(nm, panelLbl))
     .sort();
   const existing = (SOTM_PANEL_CACHE && Array.isArray(SOTM_PANEL_CACHE.finalists)) ? SOTM_PANEL_CACHE.finalists : [];
   const nextFinalists = [...new Set(fourStar)].map(nm => {
@@ -7643,7 +7702,7 @@ window.syncJudgeFinalistsFromStars = async () => {
     return prev || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
   });
   const nextPanel = {
-    monthLabel: (SOTM_PANEL_CACHE && SOTM_PANEL_CACHE.monthLabel) || fm(nowM()).toUpperCase(),
+    monthLabel: panelLbl,
     judges: (CONF && Array.isArray(CONF.sotmJudges))
       ? CONF.sotmJudges.slice()
       : ((SOTM_PANEL_CACHE && Array.isArray(SOTM_PANEL_CACHE.judges)) ? SOTM_PANEL_CACHE.judges : []),
@@ -7726,8 +7785,10 @@ function vJudge() {
     <div style="margin-top:4px;font-size:11.5px;font-weight:800;color:var(--ac);letter-spacing:0.3px">— By Tikariyas</div>
   </div>`;
 
+  const prevSotmRule = getPreviousSOTMWinnerInfo((SOTM_PANEL_CACHE && SOTM_PANEL_CACHE.monthLabel) || '');
   const judgeNameCard = `<div class="c" style="border-left:4px solid #d97706;text-align:center;padding:9px 12px">
     <div style="font-size:14.5px;font-weight:600;color:var(--fg);line-height:1.35">Our today's honorary Judge is <b style="color:var(--ac)">${e(honoraryJudgeName)}</b></div>
+    ${prevSotmRule.winner ? `<div class="m" style="margin-top:6px;padding:5px 8px;border-radius:7px;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;font-size:11.5px"><b>No Consecutive SOTM Rule:</b> <b>${e(prevSotmRule.winner)}</b> (${e(prevSotmRule.monthLabel)} SOTM) is excluded from consecutive SOTM selection.</div>` : ''}
     ${effSuper() ? `<div class="row" style="justify-content:center;gap:6px;margin-top:8px">
       <button style="padding:4px 9px;font-size:12px" onclick="openApprovedJudges()">Appoint Judge</button>
       <button style="padding:4px 9px;font-size:12px" onclick="syncJudgeFinalistsFromStars()">↻ Sync 4★</button>

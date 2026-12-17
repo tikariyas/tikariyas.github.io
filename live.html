@@ -563,6 +563,7 @@ function normSotmRound(r) {
 }
 
 // Always-On SOTM Judge Panel & 30s Blind Voting State
+let SOTM_RESULT_CACHE = null;
 let SOTM_PANEL = {
   monthLabel: new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }).toUpperCase(),
   judges: [],
@@ -573,19 +574,71 @@ let SOTM_PANEL = {
 let sotmPanelExpanded = true;
 let sotmBlindInterval = null;
 
+function parseMonthLabelToYM(lbl) {
+  const raw = String(lbl || '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}$/.test(raw)) return raw;
+  const full = ['january','february','march','april','may','june','july','august','september','october','november','december'];
+  const abbr = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+  const m = raw.toLowerCase().match(/([a-z]{3,})\s*,?\s*(\d{4})/);
+  if (!m) return '';
+  let idx = full.indexOf(m[1]);
+  if (idx < 0) idx = abbr.indexOf(m[1].slice(0, 3));
+  if (idx < 0) return '';
+  return `${m[2]}-${String(idx + 1).padStart(2, '0')}`;
+}
+
+function getPreviousSOTMWinnerInfo(targetLabel = '') {
+  const somByYM = {};
+  const rawSom = (PUB_CACHE && PUB_CACHE.som) || {};
+  Object.entries(rawSom).forEach(([ym, nm]) => {
+    const cn = canonSinger(nm);
+    if (/^\d{4}-\d{2}$/.test(String(ym || '').trim()) && cn) somByYM[String(ym).trim()] = cn;
+  });
+  if (SOTM_RESULT_CACHE && SOTM_RESULT_CACHE.winner && SOTM_RESULT_CACHE.monthLabel) {
+    const rym = parseMonthLabelToYM(SOTM_RESULT_CACHE.monthLabel);
+    const rw = canonSinger(SOTM_RESULT_CACHE.winner);
+    if (rym && rw && !somByYM[rym]) somByYM[rym] = rw;
+  }
+  const curYM = String((typeof LIVE !== 'undefined' && LIVE && LIVE.date) ? LIVE.date : tdy()).slice(0, 7);
+  let targetYM = parseMonthLabelToYM(targetLabel || (SOTM_PANEL && SOTM_PANEL.monthLabel)) || curYM;
+  if (somByYM[targetYM] && curYM > targetYM) {
+    targetYM = curYM;
+  }
+  const entries = Object.entries(somByYM).sort((a, b) => b[0].localeCompare(a[0]));
+  const prev = entries.find(([ym]) => ym < targetYM) || null;
+  if (!prev) return { ym: '', monthLabel: '', winner: '' };
+  const [pym, pwin] = prev;
+  const dt = new Date(pym + '-01T00:00:00');
+  const mLbl = isNaN(dt.getTime()) ? pym : dt.toLocaleString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
+  return { ym: pym, monthLabel: mLbl, winner: pwin };
+}
+
+function isPreviousSOTMWinner(name, targetLabel = '') {
+  const cn = canonSinger(name);
+  if (!cn) return false;
+  const prev = getPreviousSOTMWinnerInfo(targetLabel);
+  return Boolean(prev.winner && prev.winner === cn);
+}
+
 function syncSOTMFinalistsFromFourStars(forceSync = false) {
   const removedSet = getRemovedSingersSet();
   const starsMap = (PUB_CACHE && PUB_CACHE.stars) || {};
   const fourStarNames = Object.entries(starsMap)
-    .filter(([nm, info]) => !removedSet.has(canonSinger(nm)) && (info && (info.t || 0)) >= 4)
+    .filter(([nm, info]) => {
+      const cn = canonSinger(nm);
+      return cn && !removedSet.has(cn) && !isPreviousSOTMWinner(cn, SOTM_PANEL.monthLabel) && (info && (info.t || 0)) >= 4;
+    })
     .map(([nm]) => canonSinger(nm))
     .filter(Boolean)
     .sort();
   if (forceSync || !SOTM_PANEL.finalists || !SOTM_PANEL.finalists.length) {
     SOTM_PANEL.finalists = fourStarNames.map(nm => {
-      const existing = (SOTM_PANEL.finalists || []).find(x => x.name === nm);
-      return existing || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
+      const existing = (SOTM_PANEL.finalists || []).find(x => canonSinger(x.name) === nm);
+      return existing ? { ...existing, name: nm } : { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
     });
+  } else {
+    SOTM_PANEL.finalists = (SOTM_PANEL.finalists || []).filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel));
   }
 }
 
@@ -599,7 +652,7 @@ window.refreshFourStarFinalists = async () => {
   syncSOTMFinalistsFromFourStars(true);
   await saveSOTMPanelState();
   drawSOTMPanel();
-  showNotice(`Synced ${SOTM_PANEL.finalists.length} current 4-Star qualifier(s).`);
+  showNotice(`Synced ${SOTM_PANEL.finalists.length} eligible 4-Star qualifier(s).`);
 };
 
 async function getBackupDirHandleFromIDB() {
@@ -1465,11 +1518,27 @@ async function init(){
     LIVE.host = HOST_SINGER_NAME;
   }
 
-  // Load saved SOTM Judge Panel state if present in Firestore
+  // Load saved SOTM Judge Panel & Latest SOTM Result if present in Firestore
   try {
-    const sotmPanelSnap = await getDoc(doc(fs, 'vote', 'sotm_panel'));
+    const [sotmPanelSnap, sotmResSnap] = await Promise.all([
+      getDoc(doc(fs, 'vote', 'sotm_panel')),
+      getDoc(doc(fs, 'pub', 'sotm')).catch(() => ({ exists: () => false }))
+    ]);
+    if (sotmResSnap && sotmResSnap.exists()) {
+      SOTM_RESULT_CACHE = sotmResSnap.data();
+    }
     if (sotmPanelSnap.exists()) {
       SOTM_PANEL = { ...SOTM_PANEL, ...sotmPanelSnap.data() };
+      const curYM = String(LIVE.date || tdy()).slice(0, 7);
+      const panelYM = parseMonthLabelToYM(SOTM_PANEL.monthLabel);
+      const pubSom = (PUB_CACHE && PUB_CACHE.som) || {};
+      const resYM = (SOTM_RESULT_CACHE && SOTM_RESULT_CACHE.monthLabel) ? parseMonthLabelToYM(SOTM_RESULT_CACHE.monthLabel) : '';
+      if (panelYM && curYM > panelYM && (pubSom[panelYM] || resYM === panelYM)) {
+        SOTM_PANEL.monthLabel = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
+      }
+      if (Array.isArray(SOTM_PANEL.finalists)) {
+        SOTM_PANEL.finalists = SOTM_PANEL.finalists.filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel));
+      }
     }
     if (CONF_CACHE && Array.isArray(CONF_CACHE.sotmJudges)) {
       SOTM_PANEL.judges = CONF_CACHE.sotmJudges.map(j => String(j || '').trim().toUpperCase()).filter(Boolean);
@@ -3249,16 +3318,19 @@ function drawSOTDSection() {
 // ALWAYS-ON "Singer of the Month (SOTM) - Judge Panel & 30s Blind Voting"
 // ==============================================================================
 function getSOTMComputedStandings() {
-  return SOTM_PANEL.finalists.map(f => {
-    const jTotal = (parseFloat(f.sur)||0) + (parseFloat(f.taal)||0) + (parseFloat(f.sel)||0) + (parseFloat(f.perf)||0);
-    const aud = parseFloat(f.audience) || 0;
-    const gTotal = parseFloat((jTotal + aud).toFixed(1));
-    return {
-      ...f,
-      judgeTotal: parseFloat(jTotal.toFixed(1)),
-      grandTotal: gTotal
-    };
-  }).sort((a, b) => b.grandTotal - a.grandTotal || b.judgeTotal - a.judgeTotal);
+  return (SOTM_PANEL.finalists || [])
+    .filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel))
+    .map(f => {
+      const jTotal = (parseFloat(f.sur)||0) + (parseFloat(f.taal)||0) + (parseFloat(f.sel)||0) + (parseFloat(f.perf)||0);
+      const aud = parseFloat(f.audience) || 0;
+      const gTotal = parseFloat((jTotal + aud).toFixed(1));
+      return {
+        ...f,
+        judgeTotal: parseFloat(jTotal.toFixed(1)),
+        grandTotal: gTotal
+      };
+    })
+    .sort((a, b) => b.grandTotal - a.grandTotal || b.judgeTotal - a.judgeTotal);
 }
 
 async function saveSOTMPanelState() {
@@ -3268,6 +3340,11 @@ async function saveSOTMPanelState() {
 }
 
 window.triggerSOTM30sVote = async (singerName, round = 1) => {
+  if (isPreviousSOTMWinner(singerName, SOTM_PANEL.monthLabel)) {
+    const prev = getPreviousSOTMWinnerInfo(SOTM_PANEL.monthLabel);
+    showNotice(`${canonSinger(singerName)} won SOTM in ${prev.monthLabel || 'the previous month'} and cannot be chosen consecutively.`);
+    return;
+  }
   const rnd = normSotmRound(round);
   if (sotmBlindInterval) clearInterval(sotmBlindInterval);
   SOTM_PANEL.activeBlindVote = { singer: singerName, round: rnd, remaining: 30, endsAt: Date.now() + 30000 };
@@ -3304,7 +3381,7 @@ window.openSetupFinalistsModal = () => {
       <label>Month Label<input id="sp_month" value="${e(SOTM_PANEL.monthLabel)}"></label>
       <label>Appointed Judge(s) (Leave blank to clear)<input id="sp_judge" placeholder="e.g. Judge Name" value="${e((SOTM_PANEL.judges || []).join(', '))}"></label>
       <label>Participating Audience Voters<input id="sp_voters" type="number" value="${SOTM_PANEL.votersCount || 12}"></label>
-      <label>Finalists (Comma-Separated)<input id="sp_finalists" value="${e(SOTM_PANEL.finalists.map(f=>f.name).join(', '))}"></label>
+      <label>Finalists (Comma-Separated)<input id="sp_finalists" value="${e((SOTM_PANEL.finalists || []).filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel)).map(f=>f.name).join(', '))}"></label>
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
       <button onclick="closeModal()">Cancel</button>
@@ -3318,16 +3395,20 @@ window.saveSetupFinalists = async () => {
   const monthLabel = ($('#sp_month').value || new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }).toUpperCase()).trim().toUpperCase();
   const judgesArr = ($('#sp_judge').value || '').split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
   const votersCount = parseInt($('#sp_voters').value || '12', 10) || 0;
-  const names = ($('#sp_finalists').value || '').split(',').map(x => x.trim().toUpperCase()).filter(Boolean);
+  const rawNames = ($('#sp_finalists').value || '').split(',').map(x => canonSinger(x)).filter(Boolean);
+  const blockedPrev = rawNames.filter(nm => isPreviousSOTMWinner(nm, monthLabel));
+  const names = rawNames.filter(nm => !isPreviousSOTMWinner(nm, monthLabel));
 
   SOTM_PANEL.monthLabel = monthLabel;
   SOTM_PANEL.judges = judgesArr;
   SOTM_PANEL.votersCount = votersCount;
   if (names.length) {
     SOTM_PANEL.finalists = names.map(nm => {
-      const existing = SOTM_PANEL.finalists.find(x => x.name === nm);
-      return existing || { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
+      const existing = SOTM_PANEL.finalists.find(x => canonSinger(x.name) === nm);
+      return existing ? { ...existing, name: nm } : { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
     });
+  } else if (blockedPrev.length) {
+    SOTM_PANEL.finalists = [];
   }
   await saveSOTMPanelState();
   try {
@@ -3336,6 +3417,9 @@ window.saveSetupFinalists = async () => {
   } catch (_ce) {}
   closeModal();
   drawSOTMPanel();
+  if (blockedPrev.length) {
+    showNotice(`Excluded ${blockedPrev.join(', ')} under the No Consecutive SOTM Rule.`);
+  }
 };
 
 window.clearAppointedJudges = async () => {
@@ -3353,13 +3437,18 @@ window.clearAppointedJudges = async () => {
 };
 
 window.openManualJudgeScoreModal = () => {
+  const eligibleFinalists = (SOTM_PANEL.finalists || []).filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel));
+  if (!eligibleFinalists.length) {
+    showNotice('No eligible SOTM finalists are currently available.');
+    return;
+  }
   const m = $('#custom-modal');
   $('#custom-modal-body').innerHTML = `
     <h3>+ Manual Judge & Audience Score</h3>
     <div class="meta-field-group">
       <label>Select Finalist
         <select id="mj_singer">
-          ${SOTM_PANEL.finalists.map(f => `<option value="${e(f.name)}">${e(f.name)}</option>`).join('')}
+          ${eligibleFinalists.map(f => `<option value="${e(f.name)}">${e(f.name)}</option>`).join('')}
         </select>
       </label>
       <label>SUR (out of 10)<input id="mj_sur" type="number" step="0.5" min="0" max="10" value="0"></label>
@@ -3442,8 +3531,16 @@ window.inspectAudienceBallots = () => {
 
 window.declareAndPublishSOTM = () => {
   const standings = getSOTMComputedStandings();
-  if (!standings.length) return;
-  const winner = standings[0].name;
+  if (!standings.length) {
+    showNotice('No eligible SOTM finalists are currently listed.');
+    return;
+  }
+  const winner = canonSinger(standings[0].name);
+  if (isPreviousSOTMWinner(winner, SOTM_PANEL.monthLabel)) {
+    const prev = getPreviousSOTMWinnerInfo(SOTM_PANEL.monthLabel);
+    showNotice(`${winner} won SOTM in ${prev.monthLabel || 'the previous month'} and cannot be chosen consecutively.`);
+    return;
+  }
   const judgeName = (SOTM_PANEL.judges && SOTM_PANEL.judges.length) ? SOTM_PANEL.judges.join(' · ') : 'Not Appointed';
 
   showConfirm(`Declare & Publish ${winner} as Official Singer of the Month (${SOTM_PANEL.monthLabel})?\n\n• Publishes full 4-column scorecard to Superadmin Home\n• Shows only Winner, Date & Judge (${judgeName}) to participants`, async () => {
@@ -3466,7 +3563,7 @@ window.declareAndPublishSOTM = () => {
         };
       });
 
-      await setDoc(doc(fs, 'pub', 'sotm'), {
+      const sotmDocPayload = {
         monthLabel: SOTM_PANEL.monthLabel,
         winner,
         judge: judgeName,
@@ -3474,7 +3571,24 @@ window.declareAndPublishSOTM = () => {
         votersCount: SOTM_PANEL.votersCount,
         rows,
         updatedAt: Date.now()
-      });
+      };
+      await setDoc(doc(fs, 'pub', 'sotm'), sotmDocPayload);
+      SOTM_RESULT_CACHE = sotmDocPayload;
+
+      const targetYM = parseMonthLabelToYM(SOTM_PANEL.monthLabel) || String(LIVE.date || tdy()).slice(0, 7);
+      if (targetYM) {
+        try {
+          const pSnap = await getDoc(doc(fs, 'pub', 'data'));
+          const pCur = pSnap.exists() ? pSnap.data() : (PUB_CACHE || {});
+          const nextSom = { ...(pCur.som || {}), [targetYM]: winner };
+          const nextSomd = { ...(pCur.somd || {}), [targetYM]: LIVE.date };
+          await setDoc(doc(fs, 'pub', 'data'), { som: nextSom, somd: nextSomd }, { merge: true });
+          if (PUB_CACHE) {
+            PUB_CACHE.som = nextSom;
+            PUB_CACHE.somd = nextSomd;
+          }
+        } catch (_psErr) {}
+      }
 
       await saveSOTMPanelState();
       showNotice(`${winner} has been officially declared and published as Singer of the Month!`, "SOTM Published");
@@ -3569,6 +3683,10 @@ function renderSOTMPanelHTML() {
   const judgeList = Array.isArray(SOTM_PANEL.judges) ? SOTM_PANEL.judges.filter(Boolean) : [];
   const judgeName = judgeList.length ? judgeList.join(' · ') : 'Not Appointed';
   const qualNames = standings.map(s => s.name);
+  const prevSotm = getPreviousSOTMWinnerInfo(SOTM_PANEL.monthLabel);
+  const prevSotmBanner = prevSotm.winner
+    ? `<div class="m" style="margin:5px 0 7px;padding:6px 9px;background:#fffbeb;border:1px solid #fcd34d;border-radius:7px;font-size:11.5px;color:#92400e"><b>No Consecutive SOTM Rule (Immediate Effect):</b> <b>${e(prevSotm.winner)}</b> (${e(prevSotm.monthLabel || 'Previous Month')} SOTM) cannot be chosen consecutively for ${e(SOTM_PANEL.monthLabel)}.</div>`
+    : '';
 
   if (!sotmPanelExpanded) {
     return `
@@ -3576,13 +3694,14 @@ function renderSOTMPanelHTML() {
         <div class="row" style="justify-content:space-between">
           <div>
             <b style="font-size:14.5px">Singer of the Month (SOTM) — Current 4-Star Qualifiers (${qualNames.length})</b>
-            <p class="m" style="margin:2px 0 0">${qualNames.length ? qualNames.join(' · ') : 'No singers currently hold 4+ stars.'}</p>
+            <p class="m" style="margin:2px 0 0">${qualNames.length ? qualNames.join(' · ') : 'No eligible singers currently hold 4+ stars.'}</p>
           </div>
           <div class="row" style="gap:6px">
             <button onclick="refreshFourStarFinalists()">↻ Sync 4★ List</button>
             <button class="pri" onclick="toggleSOTMPanelExpanded()">Open SOTM Judge Panel</button>
           </div>
         </div>
+        ${prevSotmBanner}
       </div>
     `;
   }
@@ -3597,6 +3716,7 @@ function renderSOTMPanelHTML() {
         </div>
         <button onclick="toggleSOTMPanelExpanded()">Collapse Panel</button>
       </div>
+      ${prevSotmBanner}
 
       <div class="row" style="margin-bottom:8px;gap:6px">
         <button onclick="refreshFourStarFinalists()">↻ Sync 4★ Finalists</button>
@@ -4215,7 +4335,7 @@ window.endSession = async () => {
       sotdList: sotdSnapshot
     });
 
-    const finalists = Object.entries(pData.stars || {}).filter(([n, o]) => (o.t || 0) >= 4).map(([n]) => n);
+    const finalists = Object.entries(pData.stars || {}).filter(([n, o]) => (o.t || 0) >= 4 && !isPreviousSOTMWinner(n)).map(([n]) => n);
     const waMetaLine = [
       waTheme ? `*Theme:* ${waTheme}` : '',
       waHost ? `*Host:* ${waHost}` : ''
@@ -4372,7 +4492,7 @@ window.renderLiveParticipantPreview = () => {
       <b style="font-size:12.5px">Your position</b>
       <div style="font-size:16px;font-weight:800;color:var(--ac);margin:2px 0">${e(sk || 'No singer selected')}</div>
       <div style="font-size:12.5px;line-height:1.4">
-        Your stars: <b>${starCount}</b>${starCount >= 4 ? ' <span style="color:var(--ac);font-weight:700">– SOTM Eligible</span>' : ''}
+        Your stars: <b>${starCount}</b>${starCount >= 4 ? (isPreviousSOTMWinner(sk) ? ' <span style="color:#b45309;font-weight:700">– Won prev SOTM (not eligible consecutively)</span>' : ' <span style="color:var(--ac);font-weight:700">– SOTM Eligible</span>') : ''}
         ${sotdDates.length ? `<br><span class="m">SOTD: ${sotdDates.map(fd).join(', ')}</span>` : ''}
         ${mySom.length ? `<br>SOTM: <b>${e(mySom.join(', '))}</b>` : ''}
       </div>
