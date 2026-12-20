@@ -231,6 +231,13 @@ input:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(15,52,
 .sotm-rnd-wrap{display:inline-grid;grid-template-columns:repeat(3,auto);gap:3px;align-items:center;justify-content:center}
 .sotm-rnd-btn{padding:2px 7px;font-size:11px;font-weight:700;min-width:28px}
 .sotm-rnd-btn.active{background:linear-gradient(135deg,#7c3aed,#6d28d9);color:#fff;border-color:transparent}
+.sotm-jsong-btn{background:transparent;border:1px solid transparent;padding:2px 5px;font-size:11.5px;font-weight:700;color:#b45309;border-radius:5px;min-width:28px;box-shadow:none}
+.sotm-jsong-btn:hover{background:#fef3c7;border-color:#f59e0b;transform:none}
+.sotm-jsong-btn.zero{color:var(--mut);font-weight:600}
+.sotm-modal-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin:8px 0}
+.sotm-modal-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:5px 2px;font-size:11.5px;font-weight:700;border-radius:6px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);text-align:center;box-shadow:none;line-height:1.2}
+.sotm-modal-tab.has-marks{border-color:#f59e0b;background:#fffbeb;color:#92400e}
+.sotm-modal-tab.active{background:var(--ac);color:#fff;border-color:var(--ac)}
 .quiz-timer-card{border:1.5px solid var(--ac);background:var(--card)}
 .quiz-live-box{margin-top:8px;padding:10px 12px;border-radius:10px;border:1.5px solid #d97706;background:#fffbeb}
 .quiz-live-box.urgent{border-color:#dc2626;background:#fef2f2}
@@ -281,6 +288,16 @@ input:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(15,52,
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import {getFirestore,doc,getDoc,setDoc,addDoc,query,where,collection,getDocs,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {
+  SOTM_ROUNDS,
+  normSotmRound,
+  clampJudgeCriterion,
+  normalizeJudgeSongs,
+  songTotal,
+  computeFinalistScores,
+  aggregateJudgePlanDocs,
+  judgeSongsEqual
+} from './lib/sotmScoring.js';
 
 const CFG = {
   firebase: {
@@ -556,11 +573,6 @@ let quizDraftPrompt = '';
 let quizDraftSecs = 30;
 
 const DAILY_ROUNDS = [1, 2, 3, 4, 5, 6];
-const SOTM_ROUNDS = [1, 2, 3, 4, 5, 6];
-function normSotmRound(r) {
-  const n = parseInt(r, 10);
-  return (n >= 1 && n <= 6) ? n : 1;
-}
 
 // Always-On SOTM Judge Panel & 30s Blind Voting State
 let SOTM_RESULT_CACHE = null;
@@ -635,10 +647,20 @@ function syncSOTMFinalistsFromFourStars(forceSync = false) {
   if (forceSync || !SOTM_PANEL.finalists || !SOTM_PANEL.finalists.length) {
     SOTM_PANEL.finalists = fourStarNames.map(nm => {
       const existing = (SOTM_PANEL.finalists || []).find(x => canonSinger(x.name) === nm);
-      return existing ? { ...existing, name: nm } : { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
+      if (existing) {
+        return { ...existing, name: nm, judgeSongs: normalizeJudgeSongs(existing.judgeSongs, existing) };
+      }
+      return {
+        name: nm,
+        judgeSongs: normalizeJudgeSongs(null),
+        sur: 0, taal: 0, sel: 0, perf: 0, judgeTotal: 0,
+        audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0
+      };
     });
   } else {
-    SOTM_PANEL.finalists = (SOTM_PANEL.finalists || []).filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel));
+    SOTM_PANEL.finalists = (SOTM_PANEL.finalists || [])
+      .filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel))
+      .map(f => ({ ...f, judgeSongs: normalizeJudgeSongs(f.judgeSongs, f) }));
   }
 }
 
@@ -650,6 +672,7 @@ window.toggleSOTMPanelExpanded = () => {
 
 window.refreshFourStarFinalists = async () => {
   syncSOTMFinalistsFromFourStars(true);
+  SOTM_PANEL.updatedAt = Date.now();
   await saveSOTMPanelState();
   drawSOTMPanel();
   showNotice(`Synced ${SOTM_PANEL.finalists.length} eligible 4-Star qualifier(s).`);
@@ -1134,10 +1157,15 @@ function listenToLiveSessionCloud() {
     if (!snap.exists()) return;
     const remotePanel = snap.data();
     SOTM_PANEL = { ...SOTM_PANEL, ...remotePanel };
+    if (Array.isArray(SOTM_PANEL.finalists)) {
+      SOTM_PANEL.finalists = SOTM_PANEL.finalists
+        .filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel))
+        .map(f => ({ ...f, judgeSongs: normalizeJudgeSongs(f.judgeSongs, f) }));
+    }
     if (CONF_CACHE && Array.isArray(CONF_CACHE.sotmJudges)) {
       SOTM_PANEL.judges = CONF_CACHE.sotmJudges.map(j => String(j || '').trim().toUpperCase()).filter(Boolean);
     }
-    if (sotmPanelExpanded) drawSOTMPanel();
+    drawSOTMPanel();
   }, () => {});
 }
 
@@ -1277,11 +1305,12 @@ function tallyLivePlanBallots(planDocs) {
     const voterSet = new Set();
     const roundVoterSets = { 1: new Set(), 2: new Set(), 3: new Set(), 4: new Set(), 5: new Set(), 6: new Set() };
     const roundsBySinger = {};
-    const judgeAccum = {};
     planDocs.forEach(d => {
       if (d.sotmBallots && typeof d.sotmBallots === 'object') {
         Object.entries(d.sotmBallots).forEach(([rawKey, b]) => {
           if (b && typeof b.score === 'number') {
+            const bTs = Number(b.ts || d.upd || d.ts || 0);
+            if ((SOTM_PANEL.resetAt || 0) > 0 && bTs <= SOTM_PANEL.resetAt) return;
             const mKey = String(rawKey || '').match(/^(.*)__R([1-6])$/);
             const target = canonSinger(b.target || (mKey ? mKey[1] : rawKey));
             const rKey = normSotmRound(Number(b.round) || (mKey ? Number(mKey[2]) : 1));
@@ -1294,21 +1323,12 @@ function tallyLivePlanBallots(planDocs) {
           }
         });
       }
-      if (d.sotmJudgeScores && typeof d.sotmJudgeScores === 'object') {
-        Object.entries(d.sotmJudgeScores).forEach(([targetRaw, sc]) => {
-          const target = canonSinger(targetRaw);
-          if (!target || !sc) return;
-          if (!judgeAccum[target]) judgeAccum[target] = { sur: 0, taal: 0, sel: 0, perf: 0, count: 0 };
-          judgeAccum[target].sur += Number(sc.sur) || 0;
-          judgeAccum[target].taal += Number(sc.taal) || 0;
-          judgeAccum[target].sel += Number(sc.sel) || 0;
-          judgeAccum[target].perf += Number(sc.perf) || 0;
-          judgeAccum[target].count++;
-        });
-      }
     });
+    const judgeAgg = aggregateJudgePlanDocs(planDocs, canonSinger, SOTM_PANEL.resetAt || 0);
     let sotmChanged = false;
+    let shouldPersistPanel = false;
     if (voterSet.size > 0) {
+      if (SOTM_PANEL.votersCount !== voterSet.size) shouldPersistPanel = true;
       SOTM_PANEL.votersCount = voterSet.size;
       SOTM_PANEL.roundVoters = {};
       SOTM_ROUNDS.forEach(r => { SOTM_PANEL.roundVoters[r] = roundVoterSets[r].size; });
@@ -1317,6 +1337,7 @@ function tallyLivePlanBallots(planDocs) {
         if (rb) {
           let totAud = 0;
           SOTM_ROUNDS.forEach(r => {
+            if ((parseFloat(f['audR' + r]) || 0) !== rb[r]) shouldPersistPanel = true;
             f['audR' + r] = rb[r];
             totAud += rb[r];
           });
@@ -1325,80 +1346,105 @@ function tallyLivePlanBallots(planDocs) {
       });
       sotmChanged = true;
     }
-    if (Object.keys(judgeAccum).length > 0) {
+    if (Object.keys(judgeAgg.bySinger).length > 0) {
       SOTM_PANEL.finalists.forEach(f => {
-        const acc = judgeAccum[canonSinger(f.name)];
-        if (acc && acc.count > 0) {
-          f.sur = parseFloat((acc.sur / acc.count).toFixed(1));
-          f.taal = parseFloat((acc.taal / acc.count).toFixed(1));
-          f.sel = parseFloat((acc.sel / acc.count).toFixed(1));
-          f.perf = parseFloat((acc.perf / acc.count).toFixed(1));
+        const acc = judgeAgg.bySinger[canonSinger(f.name)];
+        if (acc && acc.latestTs >= (Number(f._manualJudgeTs) || 0)) {
+          const prevSongs = normalizeJudgeSongs(f.judgeSongs, f);
+          if (!judgeSongsEqual(prevSongs, acc.judgeSongs)) {
+            f.judgeSongs = acc.judgeSongs;
+            const computed = computeFinalistScores(f);
+            f.sur = computed.sur;
+            f.taal = computed.taal;
+            f.sel = computed.sel;
+            f.perf = computed.perf;
+            f.judgeTotal = computed.judgeTotal;
+            SOTM_ROUNDS.forEach(r => { f['judgeR' + r] = computed['judgeR' + r]; });
+            sotmChanged = true;
+            shouldPersistPanel = true;
+          }
         }
       });
-      sotmChanged = true;
     }
-    if (sotmChanged) drawSOTMPanel();
+    if (sotmChanged) {
+      drawSOTMPanel();
+      if (shouldPersistPanel && IS_SUPER) {
+        SOTM_PANEL.updatedAt = Date.now();
+        saveSOTMPanelState();
+      }
+    }
   }
 }
 
 async function listenToZoomButtonEntries() {
   if (zoomEntriesUnsub) { zoomEntriesUnsub(); zoomEntriesUnsub = null; }
   if (plansEntriesUnsub) { plansEntriesUnsub(); plansEntriesUnsub = null; }
-  // Keep off-schedule practice isolated from real participant Zoom clicks, while allowing the 5-min pre-session & live window
-  if (!isWithinAdminLiveWindow()) return;
+  const adminWin = isWithinAdminLiveWindow();
+  // Always keep plans listener active for Superadmin so Judge panel marks & SOTM ballots sync live anytime
+  if (!IS_SUPER && !adminWin) return;
 
   const qPlans = query(collection(fs, 'plans'), where('date', '==', LIVE.date));
   const qZoom = query(collection(fs, 'zoom_entries'), where('date', '==', LIVE.date));
 
   try {
-    const [pSnap, zSnap] = await Promise.all([getDocs(qPlans), getDocs(qZoom).catch(() => ({ docs: [] }))]);
-    const combined = [];
-    pSnap.docs.forEach(docSnap => {
-      const d = docSnap.data();
-      const zts = d.zoomTs || d.ts || 0;
-      if (d.zoomEntered && d.singer && zts > SESSION_CLEARED_AT) {
-        combined.push({ singer: d.singer, entryTime: d.zoomEntryTime, eligible: d.zoomEligible, ts: zts });
-      }
-    });
-    zSnap.docs.forEach(docSnap => {
-      const d = docSnap.data();
-      const zts = d.ts || 0;
-      if (d.singer && zts > SESSION_CLEARED_AT) {
-        combined.push({ singer: d.singer, entryTime: d.entryTime, eligible: d.eligible, ts: zts });
-      }
-    });
-    combined.sort((a, b) => (a.ts || 0) - (b.ts || 0));
-    let changed = false;
-    combined.forEach(ent => {
-      if (mergeZoomEntryIntoQueue(ent.singer, ent.entryTime, ent.eligible, ent.ts)) changed = true;
-    });
-    if (changed) { saveLocal(); draw(); }
+    if (adminWin) {
+      const [pSnap, zSnap] = await Promise.all([getDocs(qPlans), getDocs(qZoom).catch(() => ({ docs: [] }))]);
+      const combined = [];
+      pSnap.docs.forEach(docSnap => {
+        const d = docSnap.data();
+        const zts = d.zoomTs || d.ts || 0;
+        if (d.zoomEntered && d.singer && zts > SESSION_CLEARED_AT) {
+          combined.push({ singer: d.singer, entryTime: d.zoomEntryTime, eligible: d.zoomEligible, ts: zts });
+        }
+      });
+      zSnap.docs.forEach(docSnap => {
+        const d = docSnap.data();
+        const zts = d.ts || 0;
+        if (d.singer && zts > SESSION_CLEARED_AT) {
+          combined.push({ singer: d.singer, entryTime: d.entryTime, eligible: d.eligible, ts: zts });
+        }
+      });
+      combined.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      let changed = false;
+      combined.forEach(ent => {
+        if (mergeZoomEntryIntoQueue(ent.singer, ent.entryTime, ent.eligible, ent.ts)) changed = true;
+      });
+      if (changed) { saveLocal(); draw(); }
+      tallyLivePlanBallots(pSnap.docs.map(d => d.data()));
+    } else {
+      const pSnap = await getDocs(qPlans);
+      tallyLivePlanBallots(pSnap.docs.map(d => d.data()));
+    }
   } catch (initZErr) {}
 
   plansEntriesUnsub = onSnapshot(qPlans, snap => {
     const docsData = snap.docs.map(d => d.data());
-    const zoomDocs = docsData
-      .filter(d => d.zoomEntered && d.singer && (d.zoomTs || d.ts || 0) > SESSION_CLEARED_AT)
-      .sort((a, b) => (a.zoomTs || a.ts || 0) - (b.zoomTs || b.ts || 0));
-    let changed = false;
-    zoomDocs.forEach(ent => {
-      if (mergeZoomEntryIntoQueue(ent.singer, ent.zoomEntryTime, ent.zoomEligible, ent.zoomTs || ent.ts)) changed = true;
-    });
-    if (changed) { saveLocal(); draw(); }
+    if (isWithinAdminLiveWindow()) {
+      const zoomDocs = docsData
+        .filter(d => d.zoomEntered && d.singer && (d.zoomTs || d.ts || 0) > SESSION_CLEARED_AT)
+        .sort((a, b) => (a.zoomTs || a.ts || 0) - (b.zoomTs || b.ts || 0));
+      let changed = false;
+      zoomDocs.forEach(ent => {
+        if (mergeZoomEntryIntoQueue(ent.singer, ent.zoomEntryTime, ent.zoomEligible, ent.zoomTs || ent.ts)) changed = true;
+      });
+      if (changed) { saveLocal(); draw(); }
+    }
     tallyLivePlanBallots(docsData);
   }, err => console.warn('Plans auto-queue listener:', err));
 
-  zoomEntriesUnsub = onSnapshot(qZoom, snap => {
-    const entries = snap.docs
-      .map(d => d.data())
-      .filter(d => (d.ts || 0) > SESSION_CLEARED_AT)
-      .sort((a, b) => (a.ts || 0) - (b.ts || 0));
-    let changed = false;
-    entries.forEach(ent => {
-      if (mergeZoomEntryIntoQueue(ent.singer, ent.entryTime, ent.eligible, ent.ts)) changed = true;
-    });
-    if (changed) { saveLocal(); draw(); }
-  }, () => {});
+  if (adminWin) {
+    zoomEntriesUnsub = onSnapshot(qZoom, snap => {
+      const entries = snap.docs
+        .map(d => d.data())
+        .filter(d => (d.ts || 0) > SESSION_CLEARED_AT)
+        .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      let changed = false;
+      entries.forEach(ent => {
+        if (mergeZoomEntryIntoQueue(ent.singer, ent.entryTime, ent.eligible, ent.ts)) changed = true;
+      });
+      if (changed) { saveLocal(); draw(); }
+    }, () => {});
+  }
 }
 
 async function init(){
@@ -3320,16 +3366,7 @@ function drawSOTDSection() {
 function getSOTMComputedStandings() {
   return (SOTM_PANEL.finalists || [])
     .filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel))
-    .map(f => {
-      const jTotal = (parseFloat(f.sur)||0) + (parseFloat(f.taal)||0) + (parseFloat(f.sel)||0) + (parseFloat(f.perf)||0);
-      const aud = parseFloat(f.audience) || 0;
-      const gTotal = parseFloat((jTotal + aud).toFixed(1));
-      return {
-        ...f,
-        judgeTotal: parseFloat(jTotal.toFixed(1)),
-        grandTotal: gTotal
-      };
-    })
+    .map(f => computeFinalistScores(f))
     .sort((a, b) => b.grandTotal - a.grandTotal || b.judgeTotal - a.judgeTotal);
 }
 
@@ -3405,11 +3442,19 @@ window.saveSetupFinalists = async () => {
   if (names.length) {
     SOTM_PANEL.finalists = names.map(nm => {
       const existing = SOTM_PANEL.finalists.find(x => canonSinger(x.name) === nm);
-      return existing ? { ...existing, name: nm } : { name: nm, sur: 0, taal: 0, sel: 0, perf: 0, audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0 };
+      return existing
+        ? { ...existing, name: nm, judgeSongs: normalizeJudgeSongs(existing.judgeSongs, existing) }
+        : {
+            name: nm,
+            judgeSongs: normalizeJudgeSongs(null),
+            sur: 0, taal: 0, sel: 0, perf: 0, judgeTotal: 0,
+            audR1: 0, audR2: 0, audR3: 0, audR4: 0, audR5: 0, audR6: 0, audience: 0
+          };
     });
   } else if (blockedPrev.length) {
     SOTM_PANEL.finalists = [];
   }
+  SOTM_PANEL.updatedAt = Date.now();
   await saveSOTMPanelState();
   try {
     await setDoc(doc(fs, 'config', 'app'), { sotmJudges: judgesArr }, { merge: true });
@@ -3436,25 +3481,42 @@ window.clearAppointedJudges = async () => {
   }, 'Clear Appointed Judges');
 };
 
-window.openManualJudgeScoreModal = () => {
+let MJ_DRAFT_SONGS = null;
+let MJ_ACTIVE_SONG = 1;
+
+window.openManualJudgeScoreModal = (preSinger = '', preRound = 1) => {
   const eligibleFinalists = (SOTM_PANEL.finalists || []).filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel));
   if (!eligibleFinalists.length) {
     showNotice('No eligible SOTM finalists are currently available.');
     return;
   }
+  const initialSinger = (preSinger && eligibleFinalists.some(f => f.name === preSinger)) ? preSinger : eligibleFinalists[0].name;
+  MJ_ACTIVE_SONG = normSotmRound(preRound);
   const m = $('#custom-modal');
   $('#custom-modal-body').innerHTML = `
     <h3>+ Manual Judge & Audience Score</h3>
     <div class="meta-field-group">
       <label>Select Finalist
         <select id="mj_singer">
-          ${eligibleFinalists.map(f => `<option value="${e(f.name)}">${e(f.name)}</option>`).join('')}
+          ${eligibleFinalists.map(f => `<option value="${e(f.name)}" ${f.name === initialSinger ? 'selected' : ''}>${e(f.name)}</option>`).join('')}
         </select>
       </label>
-      <label>SUR (out of 10)<input id="mj_sur" type="number" step="0.5" min="0" max="10" value="0"></label>
-      <label>TAAL (out of 10)<input id="mj_taal" type="number" step="0.5" min="0" max="10" value="0"></label>
-      <label>SELECTIONS (out of 10)<input id="mj_sel" type="number" step="0.5" min="0" max="10" value="0"></label>
-      <label>PERFORMANCE (out of 10)<input id="mj_perf" type="number" step="0.5" min="0" max="10" value="0"></label>
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
+          <span class="m" style="font-size:12px;font-weight:700">Judge Marks by Song (Up to 6)</span>
+          <span style="font-size:12px;font-weight:800;color:var(--ac)">All Songs Judge Total: <span id="mj_all_tot">0</span></span>
+        </div>
+        <div class="sotm-modal-tabs" id="mj_song_tabs"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">
+        <label>Song <span class="mj_snum">${MJ_ACTIVE_SONG}</span> · SUR (/10)<input id="mj_sur" type="number" step="0.5" min="0" max="10" value="0"></label>
+        <label>Song <span class="mj_snum">${MJ_ACTIVE_SONG}</span> · TAAL (/10)<input id="mj_taal" type="number" step="0.5" min="0" max="10" value="0"></label>
+        <label>Song <span class="mj_snum">${MJ_ACTIVE_SONG}</span> · CHOICE (/10)<input id="mj_sel" type="number" step="0.5" min="0" max="10" value="0"></label>
+        <label>Song <span class="mj_snum">${MJ_ACTIVE_SONG}</span> · PERF (/10)<input id="mj_perf" type="number" step="0.5" min="0" max="10" value="0"></label>
+      </div>
+      <div style="text-align:right;font-size:12px;font-weight:700;color:#b45309">
+        Song <span class="mj_snum">${MJ_ACTIVE_SONG}</span> Total: <span id="mj_song_tot">0</span> / 40
+      </div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">
         ${SOTM_ROUNDS.map(r => `<label>Audience R${r}<input id="mj_aud_r${r}" type="number" step="0.5" min="0" value="0"></label>`).join('')}
       </div>
@@ -3465,18 +3527,62 @@ window.openManualJudgeScoreModal = () => {
     </div>
   `;
   const sel = $('#mj_singer');
+  const readActiveInputsIntoDraft = () => {
+    if (!MJ_DRAFT_SONGS) return;
+    MJ_DRAFT_SONGS[MJ_ACTIVE_SONG] = {
+      sur: clampJudgeCriterion($('#mj_sur').value),
+      taal: clampJudgeCriterion($('#mj_taal').value),
+      sel: clampJudgeCriterion($('#mj_sel').value),
+      perf: clampJudgeCriterion($('#mj_perf').value)
+    };
+  };
+  const renderModalSongUI = () => {
+    if (!MJ_DRAFT_SONGS) return;
+    const sObj = MJ_DRAFT_SONGS[MJ_ACTIVE_SONG] || { sur: 0, taal: 0, sel: 0, perf: 0 };
+    $('#mj_sur').value = sObj.sur || 0;
+    $('#mj_taal').value = sObj.taal || 0;
+    $('#mj_sel').value = sObj.sel || 0;
+    $('#mj_perf').value = sObj.perf || 0;
+    document.querySelectorAll('.mj_snum').forEach(sp => { sp.textContent = String(MJ_ACTIVE_SONG); });
+    const curSTot = songTotal(sObj);
+    $('#mj_song_tot').textContent = String(curSTot);
+    let allTot = 0;
+    $('#mj_song_tabs').innerHTML = SOTM_ROUNDS.map(r => {
+      const rt = songTotal(MJ_DRAFT_SONGS[r]);
+      allTot += rt;
+      return `<button type="button" class="sotm-modal-tab ${r === MJ_ACTIVE_SONG ? 'active' : (rt > 0 ? 'has-marks' : '')}" onclick="switchManualJudgeSong(${r})"><span>S${r}</span>${rt > 0 ? `<span style="font-size:10px;opacity:0.9">${rt}</span>` : ''}</button>`;
+    }).join('');
+    $('#mj_all_tot').textContent = String(parseFloat(allTot.toFixed(1)));
+  };
+  window.switchManualJudgeSong = (r) => {
+    readActiveInputsIntoDraft();
+    MJ_ACTIVE_SONG = normSotmRound(r);
+    renderModalSongUI();
+  };
+  ['mj_sur', 'mj_taal', 'mj_sel', 'mj_perf'].forEach(id => {
+    $('#' + id).oninput = () => {
+      readActiveInputsIntoDraft();
+      const sTot = songTotal(MJ_DRAFT_SONGS[MJ_ACTIVE_SONG]);
+      $('#mj_song_tot').textContent = String(sTot);
+      let allTot = 0;
+      SOTM_ROUNDS.forEach(r => { allTot += songTotal(MJ_DRAFT_SONGS[r]); });
+      $('#mj_all_tot').textContent = String(parseFloat(allTot.toFixed(1)));
+      const tabs = $('#mj_song_tabs').querySelectorAll('.sotm-modal-tab');
+      if (tabs[MJ_ACTIVE_SONG - 1]) {
+        tabs[MJ_ACTIVE_SONG - 1].innerHTML = `<span>S${MJ_ACTIVE_SONG}</span>${sTot > 0 ? `<span style="font-size:10px;opacity:0.9">${sTot}</span>` : ''}`;
+      }
+    };
+  });
   const fillCur = () => {
     const f = SOTM_PANEL.finalists.find(x => x.name === sel.value);
     if (f) {
-      $('#mj_sur').value = f.sur || 0;
-      $('#mj_taal').value = f.taal || 0;
-      $('#mj_sel').value = f.sel || 0;
-      $('#mj_perf').value = f.perf || 0;
+      MJ_DRAFT_SONGS = normalizeJudgeSongs(f.judgeSongs, f);
       const r1 = f.audR1 != null ? f.audR1 : (f.audience || 0);
       $('#mj_aud_r1').value = r1;
       [2, 3, 4, 5, 6].forEach(r => {
         $('#mj_aud_r' + r).value = f['audR' + r] || 0;
       });
+      renderModalSongUI();
     }
   };
   sel.onchange = fillCur;
@@ -3488,10 +3594,14 @@ window.applyManualJudgeScore = async () => {
   const nm = $('#mj_singer').value;
   const f = SOTM_PANEL.finalists.find(x => x.name === nm);
   if (f) {
-    f.sur = parseFloat($('#mj_sur').value || '0') || 0;
-    f.taal = parseFloat($('#mj_taal').value || '0') || 0;
-    f.sel = parseFloat($('#mj_sel').value || '0') || 0;
-    f.perf = parseFloat($('#mj_perf').value || '0') || 0;
+    if (!MJ_DRAFT_SONGS) MJ_DRAFT_SONGS = normalizeJudgeSongs(f.judgeSongs, f);
+    MJ_DRAFT_SONGS[MJ_ACTIVE_SONG] = {
+      sur: clampJudgeCriterion($('#mj_sur').value),
+      taal: clampJudgeCriterion($('#mj_taal').value),
+      sel: clampJudgeCriterion($('#mj_sel').value),
+      perf: clampJudgeCriterion($('#mj_perf').value)
+    };
+    f.judgeSongs = normalizeJudgeSongs(MJ_DRAFT_SONGS);
     let audSum = 0;
     SOTM_ROUNDS.forEach(r => {
       const val = parseFloat($('#mj_aud_r' + r).value || '0') || 0;
@@ -3499,20 +3609,38 @@ window.applyManualJudgeScore = async () => {
       audSum += val;
     });
     f.audience = parseFloat(audSum.toFixed(1));
+    const computed = computeFinalistScores(f);
+    f.sur = computed.sur;
+    f.taal = computed.taal;
+    f.sel = computed.sel;
+    f.perf = computed.perf;
+    f.judgeTotal = computed.judgeTotal;
+    SOTM_ROUNDS.forEach(r => { f['judgeR' + r] = computed['judgeR' + r]; });
+    f._manualJudgeTs = Date.now();
   }
+  SOTM_PANEL.updatedAt = Date.now();
   await saveSOTMPanelState();
   closeModal();
   drawSOTMPanel();
 };
 
 window.resetSOTMPanelToZero = () => {
-  showConfirm("Reset all SOTM Judge & Audience scores (Rounds 1 to 6) in this panel to zero?", async () => {
+  showConfirm("Reset all SOTM Judge (Songs 1 to 6) & Audience scores (Rounds 1 to 6) in this panel to zero?", async () => {
+    const nowTs = Date.now();
     SOTM_PANEL.finalists.forEach(f => {
-      f.sur = 0; f.taal = 0; f.sel = 0; f.perf = 0;
-      SOTM_ROUNDS.forEach(r => { f['audR' + r] = 0; });
+      f.judgeSongs = normalizeJudgeSongs(null);
+      f.sur = 0; f.taal = 0; f.sel = 0; f.perf = 0; f.judgeTotal = 0;
+      SOTM_ROUNDS.forEach(r => {
+        f['judgeR' + r] = 0;
+        f['audR' + r] = 0;
+      });
       f.audience = 0;
+      f._manualJudgeTs = nowTs;
     });
     SOTM_PANEL.roundVoters = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+    SOTM_PANEL.votersCount = 0;
+    SOTM_PANEL.resetAt = nowTs;
+    SOTM_PANEL.updatedAt = nowTs;
     await saveSOTMPanelState();
     drawSOTMPanel();
   }, "Reset SOTM Scores");
@@ -3547,7 +3675,11 @@ window.declareAndPublishSOTM = () => {
     try {
       const rows = standings.map((s, idx) => {
         const audMap = {};
-        SOTM_ROUNDS.forEach(r => { audMap['audR' + r] = String(s['audR' + r] || 0); });
+        const jMap = {};
+        SOTM_ROUNDS.forEach(r => {
+          audMap['audR' + r] = String(s['audR' + r] || 0);
+          jMap['judgeR' + r] = String(s['judgeR' + r] || 0);
+        });
         return {
           rank: idx + 1,
           name: s.name,
@@ -3555,6 +3687,8 @@ window.declareAndPublishSOTM = () => {
           taal: String(s.taal),
           selections: String(s.sel),
           performance: String(s.perf),
+          judgeSongs: s.judgeSongs,
+          ...jMap,
           judgeTotal: String(s.judgeTotal),
           ...audMap,
           votes: String(parseFloat((s.audience / Math.max(1, SOTM_PANEL.votersCount)).toFixed(1))),
@@ -3629,10 +3763,11 @@ window.downloadOfficialSOTMPDF = () => {
   docPdf.setFontSize(9.5);
   docPdf.text(`Appointed Judge: ${asc(judgeName)}   |   Participating Audience Voters: ${SOTM_PANEL.votersCount}   |   Date: ${fd(LIVE.date)}`, 148.5, 40, { align: 'center' });
 
-  const head = [['#', 'FINALIST', 'SUR', 'TAAL', 'SEL', 'PERF', 'JUDGE', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'AUD TOT', 'GRAND TOTAL']];
+  const head = [['#', 'FINALIST', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SUR', 'TAAL', 'SEL', 'PERF', 'JUDGE', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'AUD', 'GRAND']];
   const body = standings.map((s, idx) => [
     String(idx + 1),
     asc(s.name),
+    ...SOTM_ROUNDS.map(r => String(s['judgeR' + r] || 0)),
     String(s.sur),
     String(s.taal),
     String(s.sel),
@@ -3648,24 +3783,17 @@ window.downloadOfficialSOTMPDF = () => {
     head,
     body,
     theme: 'grid',
-    styles: { font: 'helvetica', fontSize: 8.5, cellPadding: 2, textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.2 },
+    styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 1.6, textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.2 },
     headStyles: { fillColor: [15, 52, 96], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
     columnStyles: {
-      0: { halign: 'center', fontStyle: 'bold', cellWidth: 10 },
-      1: { fontStyle: 'bold', cellWidth: 46 },
-      2: { halign: 'center' },
-      3: { halign: 'center' },
-      4: { halign: 'center' },
-      5: { halign: 'center' },
-      6: { halign: 'center', fontStyle: 'bold' },
-      7: { halign: 'center' },
-      8: { halign: 'center' },
-      9: { halign: 'center' },
-      10: { halign: 'center' },
-      11: { halign: 'center' },
-      12: { halign: 'center' },
-      13: { halign: 'center', textColor: [3, 105, 161], fontStyle: 'bold' },
-      14: { halign: 'center', textColor: [21, 128, 61], fontStyle: 'bold' }
+      0: { halign: 'center', fontStyle: 'bold', cellWidth: 8 },
+      1: { fontStyle: 'bold', cellWidth: 36 },
+      2: { halign: 'center' }, 3: { halign: 'center' }, 4: { halign: 'center' }, 5: { halign: 'center' }, 6: { halign: 'center' }, 7: { halign: 'center' },
+      8: { halign: 'center' }, 9: { halign: 'center' }, 10: { halign: 'center' }, 11: { halign: 'center' },
+      12: { halign: 'center', textColor: [180, 83, 9], fontStyle: 'bold' },
+      13: { halign: 'center' }, 14: { halign: 'center' }, 15: { halign: 'center' }, 16: { halign: 'center' }, 17: { halign: 'center' }, 18: { halign: 'center' },
+      19: { halign: 'center', textColor: [3, 105, 161], fontStyle: 'bold' },
+      20: { halign: 'center', textColor: [21, 128, 61], fontStyle: 'bold' }
     },
     didParseCell: (data) => {
       if (data.section === 'body' && data.row.index === 0) {
@@ -3683,10 +3811,6 @@ function renderSOTMPanelHTML() {
   const judgeList = Array.isArray(SOTM_PANEL.judges) ? SOTM_PANEL.judges.filter(Boolean) : [];
   const judgeName = judgeList.length ? judgeList.join(' · ') : 'Not Appointed';
   const qualNames = standings.map(s => s.name);
-  const prevSotm = getPreviousSOTMWinnerInfo(SOTM_PANEL.monthLabel);
-  const prevSotmBanner = prevSotm.winner
-    ? `<div class="m" style="margin:5px 0 7px;padding:6px 9px;background:#fffbeb;border:1px solid #fcd34d;border-radius:7px;font-size:11.5px;color:#92400e"><b>No Consecutive SOTM Rule (Immediate Effect):</b> <b>${e(prevSotm.winner)}</b> (${e(prevSotm.monthLabel || 'Previous Month')} SOTM) cannot be chosen consecutively for ${e(SOTM_PANEL.monthLabel)}.</div>`
-    : '';
 
   if (!sotmPanelExpanded) {
     return `
@@ -3701,7 +3825,6 @@ function renderSOTMPanelHTML() {
             <button class="pri" onclick="toggleSOTMPanelExpanded()">Open SOTM Judge Panel</button>
           </div>
         </div>
-        ${prevSotmBanner}
       </div>
     `;
   }
@@ -3716,7 +3839,6 @@ function renderSOTMPanelHTML() {
         </div>
         <button onclick="toggleSOTMPanelExpanded()">Collapse Panel</button>
       </div>
-      ${prevSotmBanner}
 
       <div class="row" style="margin-bottom:8px;gap:6px">
         <button onclick="refreshFourStarFinalists()">↻ Sync 4★ Finalists</button>
@@ -3758,11 +3880,8 @@ function renderSOTMPanelHTML() {
           <tr>
             <th class="n">#</th>
             <th>Singer</th>
-            <th class="n" title="Sur (Out of 10)">Sur</th>
-            <th class="n" title="Taal (Out of 10)">Taal</th>
-            <th class="n" title="Selection (Out of 10)">Choice</th>
-            <th class="n" title="Performance (Out of 10)">Perf</th>
-            <th class="n" title="Judge Total">Judge</th>
+            ${SOTM_ROUNDS.map(r => `<th class="n" title="Judge Song ${r} Total (out of 40)">S${r}</th>`).join('')}
+            <th class="n" title="Total Judge Marks across Songs 1–6">Judge</th>
             ${SOTM_ROUNDS.map(r => `<th class="n" title="Round ${r} Audience Votes">R${r}</th>`).join('')}
             <th class="n" title="Total Audience Votes">Votes</th>
             <th class="n" title="Grand Total">Total</th>
@@ -3774,12 +3893,15 @@ function renderSOTMPanelHTML() {
             return `
             <tr style="${idx===0 && s.grandTotal>0 ? 'background:rgba(22,163,74,0.08)' : ''}">
               <td class="n"><b>${idx+1}</b></td>
-              <td><b>${e(s.name)}</b></td>
-              <td class="n" style="color:#b45309;font-weight:700">${s.sur}</td>
-              <td class="n" style="color:#b45309;font-weight:700">${s.taal}</td>
-              <td class="n" style="color:#b45309;font-weight:700">${s.sel}</td>
-              <td class="n" style="color:#b45309;font-weight:700">${s.perf}</td>
-              <td class="n"><b>${s.judgeTotal}</b></td>
+              <td>
+                <b>${e(s.name)}</b>
+                <div class="m" style="font-size:10.5px;margin-top:1px">Sur ${s.sur} · Taal ${s.taal} · Choice ${s.sel} · Perf ${s.perf}</div>
+              </td>
+              ${SOTM_ROUNDS.map(r => {
+                const jVal = s['judgeR' + r] || 0;
+                return `<td class="n"><button type="button" class="sotm-jsong-btn ${jVal === 0 ? 'zero' : ''}" title="Edit ${e(s.name)} Song ${r} marks" onclick="openManualJudgeScoreModal('${safeN}', ${r})">${jVal}</button></td>`;
+              }).join('')}
+              <td class="n" style="color:#b45309;font-weight:900">${s.judgeTotal}</td>
               ${SOTM_ROUNDS.map(r => `<td class="n" style="color:#0369a1">${s['audR' + r] || 0}</td>`).join('')}
               <td class="n" style="color:#0369a1;font-weight:700">${s.audience}</td>
               <td class="n" style="color:#15803d;font-weight:900">${s.grandTotal}</td>
