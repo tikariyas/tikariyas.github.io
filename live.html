@@ -300,7 +300,10 @@ import {
   parseMonthLabelToYM,
   formatYMToMonthLabel,
   nextMonthYM,
-  reconcileSotmDec2026State
+  reconcileSotmDec2026State,
+  applyPostSotmFourStarReset,
+  buildPostSotmClearedPanel,
+  reconcilePostSotmNov2026Stars
 } from './lib/sotmScoring.js';
 
 const CFG = {
@@ -1602,11 +1605,41 @@ async function init(){
         } catch (_fixErr) {
           allOk = false;
         }
-        if (allOk) {
+          if (allOk) {
+            try {
+              await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
+              CONF_CACHE = { ...(CONF_CACHE || {}), sotmDec2026FixV2: true };
+            } catch (_cfgErr) {}
+          }
+        }
+      const starFix = reconcilePostSotmNov2026Stars({
+        stars: PUB_CACHE.stars || {},
+        som: PUB_CACHE.som || {},
+        sotmPanel: SOTM_PANEL,
+        fixAlreadyApplied: Boolean(CONF_CACHE && CONF_CACHE.sotmNov2026StarResetV1),
+        canonFn: canonSinger
+      });
+      if (starFix.changed) {
+        PUB_CACHE.stars = starFix.stars;
+        if (starFix.sotmPanel) SOTM_PANEL = starFix.sotmPanel;
+      }
+      if (IS_SUPER && !(CONF_CACHE && CONF_CACHE.sotmNov2026StarResetV1)) {
+        let allStarOk = true;
+        try {
+          if (starFix.pubChanged) {
+            await updateDoc(doc(fs, 'pub', 'data'), { stars: PUB_CACHE.stars, ts: tdy() });
+          }
+          if (starFix.panelChanged) {
+            await setDoc(doc(fs, 'vote', 'sotm_panel'), SOTM_PANEL);
+          }
+        } catch (_stErr) {
+          allStarOk = false;
+        }
+        if (allStarOk) {
           try {
-            await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
-            CONF_CACHE = { ...(CONF_CACHE || {}), sotmDec2026FixV2: true };
-          } catch (_cfgErr) {}
+            await setDoc(doc(fs, 'config', 'app'), { sotmNov2026StarResetV1: true }, { merge: true });
+            CONF_CACHE = { ...(CONF_CACHE || {}), sotmNov2026StarResetV1: true };
+          } catch (_cfgStErr) {}
         }
       }
     }
@@ -3707,8 +3740,9 @@ window.declareAndPublishSOTM = () => {
   }
   const judgeName = (SOTM_PANEL.judges && SOTM_PANEL.judges.length) ? SOTM_PANEL.judges.join(' · ') : 'Not Appointed';
 
-  showConfirm(`Declare & Publish ${winner} as Official Singer of the Month (${SOTM_PANEL.monthLabel})?\n\n• Publishes full 4-column scorecard to Superadmin Home\n• Shows only Winner, Date & Judge (${judgeName}) to participants`, async () => {
+  showConfirm(`Declare & Publish ${winner} as Official Singer of the Month (${SOTM_PANEL.monthLabel})?\n\n• Publishes full 4-column scorecard to Superadmin Home\n• Shows only Winner, Date & Judge (${judgeName}) to participants\n• Resets all 4+ star finalists to 0 stars (1–3 star singers remain untouched)`, async () => {
     try {
+      const declaredMonthLabel = SOTM_PANEL.monthLabel;
       const rows = standings.map((s, idx) => {
         const audMap = {};
         const jMap = {};
@@ -3734,7 +3768,7 @@ window.declareAndPublishSOTM = () => {
       });
 
       const sotmDocPayload = {
-        monthLabel: SOTM_PANEL.monthLabel,
+        monthLabel: declaredMonthLabel,
         winner,
         judge: judgeName,
         declaredDate: fd(LIVE.date),
@@ -3745,25 +3779,48 @@ window.declareAndPublishSOTM = () => {
       await setDoc(doc(fs, 'pub', 'sotm'), sotmDocPayload);
       SOTM_RESULT_CACHE = sotmDocPayload;
 
-      const targetYM = parseMonthLabelToYM(SOTM_PANEL.monthLabel) || String(LIVE.date || tdy()).slice(0, 7);
+      const targetYM = parseMonthLabelToYM(declaredMonthLabel) || String(LIVE.date || tdy()).slice(0, 7);
+      let resetCount = 0;
       if (targetYM) {
         try {
           const pSnap = await getDoc(doc(fs, 'pub', 'data'));
           const pCur = pSnap.exists() ? pSnap.data() : (PUB_CACHE || {});
           const nextSom = { ...(pCur.som || {}), [targetYM]: winner };
           const nextSomd = { ...(pCur.somd || {}), [targetYM]: LIVE.date };
-          await updateDoc(doc(fs, 'pub', 'data'), { som: nextSom, somd: nextSomd }).catch(() =>
-            setDoc(doc(fs, 'pub', 'data'), { ...pCur, som: nextSom, somd: nextSomd })
+          const starReset = applyPostSotmFourStarReset(pCur.stars || {});
+          resetCount = starReset.resetSingers.length;
+          await updateDoc(doc(fs, 'pub', 'data'), {
+            som: nextSom,
+            somd: nextSomd,
+            stars: starReset.stars,
+            ts: LIVE.date
+          }).catch(() =>
+            setDoc(doc(fs, 'pub', 'data'), {
+              ...pCur,
+              som: nextSom,
+              somd: nextSomd,
+              stars: starReset.stars,
+              ts: LIVE.date
+            })
           );
           if (PUB_CACHE) {
             PUB_CACHE.som = nextSom;
             PUB_CACHE.somd = nextSomd;
+            PUB_CACHE.stars = starReset.stars;
           }
         } catch (_psErr) {}
       }
 
+      const nextYM = nextMonthYM(targetYM);
+      const nextPanelMonth = nextYM ? formatYMToMonthLabel(nextYM) : declaredMonthLabel;
+      SOTM_PANEL = buildPostSotmClearedPanel(SOTM_PANEL, nextPanelMonth);
+      if (sotmBlindInterval) {
+        clearInterval(sotmBlindInterval);
+        sotmBlindInterval = null;
+      }
       await saveSOTMPanelState();
-      showNotice(`${winner} has been officially declared and published as Singer of the Month!`, "SOTM Published");
+      drawSOTMPanel();
+      showNotice(`${winner} has been officially declared and published as Singer of the Month (${declaredMonthLabel})! ${resetCount} singer(s) with 4+ stars reset to 0 (1–3 star singers remain untouched).`, "SOTM Published");
     } catch (err) {
       showNotice("Failed to publish SOTM: " + (err.code || err.message));
     }
@@ -3775,8 +3832,23 @@ window.downloadOfficialSOTMPDF = () => {
     showNotice('PDF engine loading, please wait.');
     return;
   }
-  const standings = getSOTMComputedStandings();
-  const judgeName = (SOTM_PANEL.judges && SOTM_PANEL.judges.length) ? SOTM_PANEL.judges.join(' · ') : 'Not Appointed';
+  const activeStandings = getSOTMComputedStandings();
+  const useArchive = !activeStandings.length && SOTM_RESULT_CACHE && Array.isArray(SOTM_RESULT_CACHE.rows) && SOTM_RESULT_CACHE.rows.length;
+  const standings = useArchive
+    ? SOTM_RESULT_CACHE.rows.map(r => computeFinalistScores({
+        name: r.name,
+        judgeSongs: r.judgeSongs,
+        sur: r.sur, taal: r.taal, sel: r.selections, perf: r.performance,
+        audR1: r.audR1, audR2: r.audR2, audR3: r.audR3, audR4: r.audR4, audR5: r.audR5, audR6: r.audR6,
+        audience: r.audience ?? r.votes
+      }))
+    : activeStandings;
+  const pdfMonthLabel = useArchive ? (SOTM_RESULT_CACHE.monthLabel || SOTM_PANEL.monthLabel) : SOTM_PANEL.monthLabel;
+  const pdfVoters = useArchive ? (SOTM_RESULT_CACHE.votersCount || 0) : SOTM_PANEL.votersCount;
+  const pdfDate = useArchive ? (SOTM_RESULT_CACHE.declaredDate || fd(LIVE.date)) : fd(LIVE.date);
+  const judgeName = useArchive
+    ? (SOTM_RESULT_CACHE.judge || 'Not Appointed')
+    : ((SOTM_PANEL.judges && SOTM_PANEL.judges.length) ? SOTM_PANEL.judges.join(' · ') : 'Not Appointed');
   const { jsPDF } = window.jspdf;
   const docPdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const asc = v => String(v == null ? '' : v).replace(/[^\x20-\xff]/g, '');
@@ -3794,12 +3866,12 @@ window.downloadOfficialSOTMPDF = () => {
   docPdf.setTextColor(21, 128, 61);
   docPdf.setFont('helvetica', 'bold');
   docPdf.setFontSize(12);
-  docPdf.text(`OFFICIAL SINGER OF THE MONTH (SOTM) EVALUATION - ${asc(SOTM_PANEL.monthLabel)}`, 148.5, 34, { align: 'center' });
+  docPdf.text(`OFFICIAL SINGER OF THE MONTH (SOTM) EVALUATION - ${asc(pdfMonthLabel)}`, 148.5, 34, { align: 'center' });
 
   docPdf.setTextColor(15, 23, 42);
   docPdf.setFont('helvetica', 'normal');
   docPdf.setFontSize(9.5);
-  docPdf.text(`Appointed Judge: ${asc(judgeName)}   |   Participating Audience Voters: ${SOTM_PANEL.votersCount}   |   Date: ${fd(LIVE.date)}`, 148.5, 40, { align: 'center' });
+  docPdf.text(`Appointed Judge: ${asc(judgeName)}   |   Participating Audience Voters: ${pdfVoters}   |   Date: ${asc(pdfDate)}`, 148.5, 40, { align: 'center' });
 
   const head = [['#', 'FINALIST', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'SUR', 'TAAL', 'SEL', 'PERF', 'JUDGE', 'R1', 'R2', 'R3', 'R4', 'R5', 'R6', 'AUD', 'GRAND']];
   const body = standings.map((s, idx) => [

@@ -384,7 +384,10 @@ import {
   formatYMToMonthLabel,
   nextMonthYM,
   resolveCurrentSOTMBannerData,
-  reconcileSotmDec2026State
+  reconcileSotmDec2026State,
+  applyPostSotmFourStarReset,
+  buildPostSotmClearedPanel,
+  reconcilePostSotmNov2026Stars
 } from './lib/sotmScoring.js';
 
 const VER='2026-11-19 b40';
@@ -974,11 +977,41 @@ async function load(){
           } catch (_fixErr) {
             allOk = false;
           }
-          if (allOk) {
+            if (allOk) {
+              try {
+                await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
+                CONF = { ...(CONF || {}), sotmDec2026FixV2: true };
+              } catch (_cfgErr) {}
+            }
+          }
+        const starFix = reconcilePostSotmNov2026Stars({
+          stars: PUB.stars || {},
+          som: PUB.som || {},
+          sotmPanel: SOTM_PANEL_CACHE,
+          fixAlreadyApplied: Boolean(CONF && CONF.sotmNov2026StarResetV1),
+          canonFn: canonSinger
+        });
+        if (starFix.changed) {
+          PUB.stars = starFix.stars;
+          if (starFix.sotmPanel) SOTM_PANEL_CACHE = starFix.sotmPanel;
+        }
+        if (IS_SUPER && !(CONF && CONF.sotmNov2026StarResetV1)) {
+          let allStarOk = true;
+          try {
+            if (starFix.pubChanged) {
+              await updateDoc(doc(fs, 'pub', 'data'), { stars: PUB.stars, ts: tdy() });
+            }
+            if (starFix.panelChanged && SOTM_PANEL_CACHE) {
+              await setDoc(doc(fs, 'vote', 'sotm_panel'), SOTM_PANEL_CACHE);
+            }
+          } catch (_stErr) {
+            allStarOk = false;
+          }
+          if (allStarOk) {
             try {
-              await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
-              CONF = { ...(CONF || {}), sotmDec2026FixV2: true };
-            } catch (_cfgErr) {}
+              await setDoc(doc(fs, 'config', 'app'), { sotmNov2026StarResetV1: true }, { merge: true });
+              CONF = { ...(CONF || {}), sotmNov2026StarResetV1: true };
+            } catch (_cfgStErr) {}
           }
         }
       }
@@ -5704,31 +5737,33 @@ window.applyWeeklyAttendanceRule = () => {
 
 window.runPostSOTMReset = () => {
   if (!PUB || !PUB.stars) return;
-  const finalists = Object.entries(PUB.stars).filter(([n, o]) => (o.t || 0) >= 4);
-  if (!finalists.length) {
+  const previewRes = applyPostSotmFourStarReset(PUB.stars);
+  if (!previewRes.resetSingers.length) {
     showNotice('No singers currently hold 4 or more stars to reset.');
     return;
   }
 
-  const namesList = finalists.map(([n, o]) => `• ${n} (${o.t} ★ → 0 ★)`).join('\n');
-  showConfirm(`Post-SOTM 4-Star Reset:\n\nThe following ${finalists.length} finalist(s) with 4+ stars will be reset to 0 stars (singers with 1 to 3 stars remain untouched):\n\n${namesList}\n\nProceed with reset?`, async () => {
+  const namesList = previewRes.resetSingers.map(x => `• ${x.name} (${x.prevStars} ★ → 0 ★)`).join('\n');
+  showConfirm(`Post-SOTM 4-Star Reset:\n\nThe following ${previewRes.resetSingers.length} finalist(s) with 4+ stars will be reset to 0 stars (singers with 1 to 3 stars remain untouched):\n\n${namesList}\n\nProceed with reset?`, async () => {
     try {
       const dataRef = doc(fs, 'pub', 'data');
       const dataSnap = await getDoc(dataRef);
       if (!dataSnap.exists()) return;
       const pData = dataSnap.data();
-      const starsObj = pData.stars || {};
-
-      finalists.forEach(([n]) => {
-        if (starsObj[n]) {
-          starsObj[n].t = 0;
-        }
-      });
-
-      await setDoc(dataRef, { ...pData, stars: starsObj, ts: tdy() });
+      const applyRes = applyPostSotmFourStarReset(pData.stars || {});
+      await updateDoc(dataRef, { stars: applyRes.stars, ts: tdy() }).catch(() =>
+        setDoc(dataRef, { ...pData, stars: applyRes.stars, ts: tdy() })
+      );
+      if (SOTM_PANEL_CACHE) {
+        const clearedPanel = buildPostSotmClearedPanel(SOTM_PANEL_CACHE, SOTM_PANEL_CACHE.monthLabel || '');
+        await setDoc(doc(fs, 'vote', 'sotm_panel'), clearedPanel).catch(() => {});
+        SOTM_PANEL_CACHE = clearedPanel;
+      }
+      await setDoc(doc(fs, 'config', 'app'), { sotmNov2026StarResetV1: true }, { merge: true }).catch(() => {});
+      CONF = { ...(CONF || {}), sotmNov2026StarResetV1: true };
       await load();
       draw();
-      showNotice(`Reset complete! ${finalists.length} finalist(s) reset to 0 stars. Singers with 1–3 stars remain unchanged.`, 'Post-SOTM Reset Complete');
+      showNotice(`Reset complete! ${applyRes.resetSingers.length} finalist(s) reset to 0 stars. Singers with 1–3 stars remain unchanged.`, 'Post-SOTM Reset Complete');
     } catch (err) {
       showNotice('Error during post-SOTM reset: ' + (err.code || err.message));
     }
