@@ -287,7 +287,7 @@ input:focus,select:focus{border-color:var(--ac);box-shadow:0 0 0 3px rgba(15,52,
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {getAuth,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {getFirestore,doc,getDoc,setDoc,addDoc,query,where,collection,getDocs,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,query,where,collection,getDocs,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import {
   SOTM_ROUNDS,
   normSotmRound,
@@ -296,7 +296,11 @@ import {
   songTotal,
   computeFinalistScores,
   aggregateJudgePlanDocs,
-  judgeSongsEqual
+  judgeSongsEqual,
+  parseMonthLabelToYM,
+  formatYMToMonthLabel,
+  nextMonthYM,
+  reconcileSotmDec2026State
 } from './lib/sotmScoring.js';
 
 const CFG = {
@@ -586,19 +590,7 @@ let SOTM_PANEL = {
 let sotmPanelExpanded = true;
 let sotmBlindInterval = null;
 
-function parseMonthLabelToYM(lbl) {
-  const raw = String(lbl || '').trim();
-  if (!raw) return '';
-  if (/^\d{4}-\d{2}$/.test(raw)) return raw;
-  const full = ['january','february','march','april','may','june','july','august','september','october','november','december'];
-  const abbr = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
-  const m = raw.toLowerCase().match(/([a-z]{3,})\s*,?\s*(\d{4})/);
-  if (!m) return '';
-  let idx = full.indexOf(m[1]);
-  if (idx < 0) idx = abbr.indexOf(m[1].slice(0, 3));
-  if (idx < 0) return '';
-  return `${m[2]}-${String(idx + 1).padStart(2, '0')}`;
-}
+// parseMonthLabelToYM imported from ./lib/sotmScoring.js
 
 function getPreviousSOTMWinnerInfo(targetLabel = '') {
   const somByYM = {};
@@ -1575,16 +1567,60 @@ async function init(){
     }
     if (sotmPanelSnap.exists()) {
       SOTM_PANEL = { ...SOTM_PANEL, ...sotmPanelSnap.data() };
-      const curYM = String(LIVE.date || tdy()).slice(0, 7);
-      const panelYM = parseMonthLabelToYM(SOTM_PANEL.monthLabel);
-      const pubSom = (PUB_CACHE && PUB_CACHE.som) || {};
-      const resYM = (SOTM_RESULT_CACHE && SOTM_RESULT_CACHE.monthLabel) ? parseMonthLabelToYM(SOTM_RESULT_CACHE.monthLabel) : '';
-      if (panelYM && curYM > panelYM && (pubSom[panelYM] || resYM === panelYM)) {
-        SOTM_PANEL.monthLabel = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }).toUpperCase();
+    }
+    if (PUB_CACHE) {
+      const sotmFix = reconcileSotmDec2026State({
+        som: PUB_CACHE.som || {},
+        somd: PUB_CACHE.somd || {},
+        sotmResult: SOTM_RESULT_CACHE,
+        sotmPanel: SOTM_PANEL,
+        fixAlreadyApplied: Boolean(CONF_CACHE && CONF_CACHE.sotmDec2026FixV2),
+        today: tdy(),
+        canonFn: canonSinger
+      });
+      if (sotmFix.changed) {
+        PUB_CACHE.som = sotmFix.som;
+        PUB_CACHE.somd = sotmFix.somd;
+        if (PUB_CACHE.sotmResult) PUB_CACHE.sotmResult = sotmFix.sotmResult;
+        SOTM_RESULT_CACHE = sotmFix.sotmResult;
+        if (sotmFix.sotmPanel) SOTM_PANEL = sotmFix.sotmPanel;
       }
-      if (Array.isArray(SOTM_PANEL.finalists)) {
-        SOTM_PANEL.finalists = SOTM_PANEL.finalists.filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel));
+      if (IS_SUPER && !(CONF_CACHE && CONF_CACHE.sotmDec2026FixV2)) {
+        let allOk = true;
+        try {
+          if (sotmFix.pubChanged) {
+            const pubPatch = { som: PUB_CACHE.som, somd: PUB_CACHE.somd, ts: tdy() };
+            if (PUB_CACHE.sotmResult) pubPatch.sotmResult = SOTM_RESULT_CACHE;
+            await updateDoc(doc(fs, 'pub', 'data'), pubPatch);
+          }
+          if (sotmFix.sotmResultChanged && SOTM_RESULT_CACHE) {
+            await setDoc(doc(fs, 'pub', 'sotm'), SOTM_RESULT_CACHE);
+          }
+          if (sotmFix.panelChanged) {
+            await setDoc(doc(fs, 'vote', 'sotm_panel'), SOTM_PANEL);
+          }
+        } catch (_fixErr) {
+          allOk = false;
+        }
+        if (allOk) {
+          try {
+            await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
+            CONF_CACHE = { ...(CONF_CACHE || {}), sotmDec2026FixV2: true };
+          } catch (_cfgErr) {}
+        }
       }
+    }
+    const curYM = String(LIVE.date || tdy()).slice(0, 7);
+    const panelYM = parseMonthLabelToYM(SOTM_PANEL.monthLabel);
+    const pubSom = (PUB_CACHE && PUB_CACHE.som) || {};
+    if (panelYM && curYM > panelYM && pubSom[panelYM]) {
+      const nextYM = nextMonthYM(panelYM);
+      if (nextYM && nextYM <= curYM) {
+        SOTM_PANEL.monthLabel = formatYMToMonthLabel(nextYM);
+      }
+    }
+    if (Array.isArray(SOTM_PANEL.finalists)) {
+      SOTM_PANEL.finalists = SOTM_PANEL.finalists.filter(f => f && !isPreviousSOTMWinner(f.name, SOTM_PANEL.monthLabel));
     }
     if (CONF_CACHE && Array.isArray(CONF_CACHE.sotmJudges)) {
       SOTM_PANEL.judges = CONF_CACHE.sotmJudges.map(j => String(j || '').trim().toUpperCase()).filter(Boolean);
@@ -3716,7 +3752,9 @@ window.declareAndPublishSOTM = () => {
           const pCur = pSnap.exists() ? pSnap.data() : (PUB_CACHE || {});
           const nextSom = { ...(pCur.som || {}), [targetYM]: winner };
           const nextSomd = { ...(pCur.somd || {}), [targetYM]: LIVE.date };
-          await setDoc(doc(fs, 'pub', 'data'), { som: nextSom, somd: nextSomd }, { merge: true });
+          await updateDoc(doc(fs, 'pub', 'data'), { som: nextSom, somd: nextSomd }).catch(() =>
+            setDoc(doc(fs, 'pub', 'data'), { ...pCur, som: nextSom, somd: nextSomd })
+          );
           if (PUB_CACHE) {
             PUB_CACHE.som = nextSom;
             PUB_CACHE.somd = nextSomd;
@@ -3834,8 +3872,9 @@ function renderSOTMPanelHTML() {
   return `
     <div style="border-left:4px solid #f59e0b;padding-left:10px">
       <div class="row" style="justify-content:space-between;margin-bottom:6px">
-        <div>
+        <div class="row" style="gap:6px">
           <b style="font-size:15px">Singer of the Month (SOTM) - Judge Panel & 30s Blind Voting</b>
+          <span class="badge-round">${e(SOTM_PANEL.monthLabel || '')}</span>
         </div>
         <button onclick="toggleSOTMPanelExpanded()">Collapse Panel</button>
       </div>

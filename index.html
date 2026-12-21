@@ -379,7 +379,12 @@ import {
   clampJudgeCriterion,
   normalizeJudgeSongs,
   songTotal,
-  computeFinalistScores
+  computeFinalistScores,
+  parseMonthLabelToYM,
+  formatYMToMonthLabel,
+  nextMonthYM,
+  resolveCurrentSOTMBannerData,
+  reconcileSotmDec2026State
 } from './lib/sotmScoring.js';
 
 const VER='2026-11-19 b40';
@@ -594,25 +599,7 @@ function isSelfOrFamily(voterRaw, candRaw) {
   return false;
 }
 
-function parseMonthLabelToYM(lbl) {
-  const raw = String(lbl || '').trim();
-  if (!raw) return '';
-  if (/^\d{4}-\d{2}$/.test(raw)) return raw;
-  const full = ['january','february','march','april','may','june','july','august','september','october','november','december'];
-  const abbr = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
-  const m = raw.toLowerCase().match(/([a-z]{3,})\s*,?\s*(\d{4})/);
-  if (!m) return '';
-  let idx = full.indexOf(m[1]);
-  if (idx < 0) idx = abbr.indexOf(m[1].slice(0, 3));
-  if (idx < 0) return '';
-  return `${m[2]}-${String(idx + 1).padStart(2, '0')}`;
-}
-
-function nextMonthYM(ym) {
-  if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return '';
-  const [y, m] = ym.split('-').map(Number);
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-}
+// parseMonthLabelToYM and nextMonthYM are imported from ./lib/sotmScoring.js
 
 function getPreviousSOTMWinnerInfo(targetLabel = '') {
   const somByYM = {};
@@ -914,14 +901,22 @@ async function load(){
           .sort((a, b) => a[0].localeCompare(b[0]))
           .map(([d, l]) => ({ d, l }));
 
-        // Normalize SOM values & singers list
+        // Normalize SOM values, SOMD dates & singers list
         if (PUB.som && typeof PUB.som === 'object') {
           const normSom = {};
           Object.entries(PUB.som).forEach(([k, v]) => {
             const cn = canonSinger(v);
-            if (cn && !isRemovedSinger(cn)) normSom[k] = cn;
+            if (cn && !isRemovedSinger(cn)) normSom[String(k || '').trim()] = cn;
           });
           PUB.som = normSom;
+        }
+        if (PUB.somd && typeof PUB.somd === 'object') {
+          const normSomd = {};
+          Object.entries(PUB.somd).forEach(([k, v]) => {
+            const dt = normDate(v);
+            if (dt) normSomd[String(k || '').trim()] = dt;
+          });
+          PUB.somd = normSomd;
         }
         PUB.singers = [...new Set([...(PUB.singers || []).map(canonSinger), ...SONGS.map(r => r[2])].filter(nm => nm && !isRemovedSinger(nm)))].sort();
       }
@@ -944,6 +939,49 @@ async function load(){
           SOTM_RESULT = PUB.sotmResult;
         }
       } catch(se) {}
+
+      if (PUB) {
+        const sotmFix = reconcileSotmDec2026State({
+          som: PUB.som || {},
+          somd: PUB.somd || {},
+          sotmResult: SOTM_RESULT,
+          sotmPanel: SOTM_PANEL_CACHE,
+          fixAlreadyApplied: Boolean(CONF && CONF.sotmDec2026FixV2),
+          today: tdy(),
+          canonFn: canonSinger
+        });
+        if (sotmFix.changed) {
+          PUB.som = sotmFix.som;
+          PUB.somd = sotmFix.somd;
+          if (PUB.sotmResult) PUB.sotmResult = sotmFix.sotmResult;
+          SOTM_RESULT = sotmFix.sotmResult;
+          if (sotmFix.sotmPanel) SOTM_PANEL_CACHE = sotmFix.sotmPanel;
+        }
+        if (IS_SUPER && !(CONF && CONF.sotmDec2026FixV2)) {
+          let allOk = true;
+          try {
+            if (sotmFix.pubChanged) {
+              const pubPatch = { som: PUB.som, somd: PUB.somd, ts: tdy() };
+              if (PUB.sotmResult) pubPatch.sotmResult = SOTM_RESULT;
+              await updateDoc(doc(fs, 'pub', 'data'), pubPatch);
+            }
+            if (sotmFix.sotmResultChanged && SOTM_RESULT) {
+              await setDoc(doc(fs, 'pub', 'sotm'), SOTM_RESULT);
+            }
+            if (sotmFix.panelChanged && SOTM_PANEL_CACHE) {
+              await setDoc(doc(fs, 'vote', 'sotm_panel'), SOTM_PANEL_CACHE);
+            }
+          } catch (_fixErr) {
+            allOk = false;
+          }
+          if (allOk) {
+            try {
+              await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
+              CONF = { ...(CONF || {}), sotmDec2026FixV2: true };
+            } catch (_cfgErr) {}
+          }
+        }
+      }
 
       await loadBd();
       if(!ADM){await loadMsgs();await loadPlan()}
@@ -1786,63 +1824,12 @@ const sTableSelf=rows=>rows.length?`<div class="tbl"><table><tr><th class="n">#<
 
 
 function getSOTMData() {
-  if (SOTM_RESULT && (SOTM_RESULT.winner || (SOTM_RESULT.rows && SOTM_RESULT.rows.length) || (SOTM_RESULT.results && SOTM_RESULT.results.length))) {
-    const rawRows = SOTM_RESULT.rows || SOTM_RESULT.results || SOTM_RESULT.standings || [];
-    const mappedRows = rawRows.map((r, idx) => {
-      const sur = r.sur ?? r.SUR ?? r.surScore ?? '-';
-      const taal = r.taal ?? r.TAAL ?? r.taalScore ?? '-';
-      const selections = r.selections ?? r.SELECTIONS ?? r.selection ?? r.songSelection ?? r.bhav ?? '-';
-      const performance = r.performance ?? r.PERFORMANCE ?? r.perf ?? r.presentation ?? '-';
-      const judgeTotal = r.judgeTotal ?? r.judgeScore ?? r.totalJudge ?? (
-        (parseFloat(sur) || 0) +
-        (parseFloat(taal) || 0) +
-        (selections !== '-' ? (parseFloat(selections) || 0) : 0) +
-        (performance !== '-' ? (parseFloat(performance) || 0) : 0)
-      );
-      const votes = r.votes ?? r.audienceVotes ?? r.voteCount ?? r.meter ?? r.voteAvg ?? 0;
-      const votePct = r.votePct ?? r.votePercent ?? r.meterPct ?? '';
-      const grandTotal = r.grandTotal ?? r.finalScore ?? r.total ?? ((parseFloat(judgeTotal) || 0) + (parseFloat(votes) || 0));
-      const remarks = r.remarks ?? r.opinion ?? r.judgeOpinion ?? r.comment ?? '';
-      return {
-        rank: r.rank || (idx + 1),
-        name: r.name || r.singer || '',
-        sur,
-        taal,
-        selections,
-        performance,
-        judgeTotal,
-        votes,
-        votePct,
-        grandTotal,
-        remarks
-      };
-    });
-
-    return {
-      monthLabel: SOTM_RESULT.monthLabel || 'NOVEMBER 2026',
-      winner: SOTM_RESULT.winner || (mappedRows[0] && mappedRows[0].name) || 'SANTOSH BHAROTE',
-      judge: SOTM_RESULT.judge || 'Not Appointed',
-      declaredDate: SOTM_RESULT.declaredDate || '16/11/2026',
-      votersCount: SOTM_RESULT.votersCount || SOTM_RESULT.totalVoters || 13,
-      rows: mappedRows
-    };
-  }
-
-  return {
-    monthLabel: 'NOVEMBER 2026',
-    winner: 'SANTOSH BHAROTE',
-    judge: 'Not Appointed',
-    declaredDate: '16/11/2026',
-    votersCount: 13,
-    rows: [
-      { rank: 1, name: 'SANTOSH BHAROTE', sur: '3.5', taal: '4', selections: '4', performance: '4', judgeTotal: '15.5', votes: '4', votePct: '', grandTotal: '19.5', remarks: 'Winner - G-Clef Memento Award' },
-      { rank: 2, name: 'SURESH GHADSING', sur: '3', taal: '3', selections: '3.5', performance: '3.5', judgeTotal: '13.0', votes: '3', votePct: '', grandTotal: '16.0', remarks: '1st Runner-Up' },
-      { rank: 3, name: 'VIJAY SUTRAVE', sur: '5', taal: '4.5', selections: '3', performance: '3.5', judgeTotal: '16.0', votes: '2', votePct: '', grandTotal: '18.0', remarks: '2nd Runner-Up' },
-      { rank: 4, name: 'SANDHYA G', sur: '3', taal: '3.5', selections: '3', performance: '3', judgeTotal: '12.5', votes: '2', votePct: '', grandTotal: '14.5', remarks: 'Finalist' },
-      { rank: 5, name: 'SHEETAL PONALA', sur: '3', taal: '3', selections: '3', performance: '3', judgeTotal: '12.0', votes: '2', votePct: '', grandTotal: '14.0', remarks: 'Finalist' },
-      { rank: 6, name: 'VIJAY BHUKHTAR', sur: '0', taal: '0', selections: '0', performance: '0', judgeTotal: '0', votes: '0', votePct: '', grandTotal: '0', remarks: 'Finalist' }
-    ]
-  };
+  return resolveCurrentSOTMBannerData({
+    som: (PUB && PUB.som) || {},
+    somd: (PUB && PUB.somd) || {},
+    sotmResult: SOTM_RESULT,
+    canonFn: canonSinger
+  });
 }
 
 window.downloadSOTMPDF = () => {
@@ -1936,6 +1923,7 @@ window.downloadSOTMPDF = () => {
 
 function renderSOTMBannerHTML() {
   const s = getSOTMData();
+  if (!s || !s.winner) return '';
   const vp = curP();
   const myName = canonSinger(vp && vp.singer);
   const canOpenCert = Boolean(effSuper() || (myName && myName === canonSinger(s.winner)));
@@ -4984,7 +4972,7 @@ function vSotd(){
     <p class="m" style="margin:3px 0 0;line-height:1.5">Qualify with 4 stars to enter the monthly SOTM competition. Winner receives a custom-crafted stainless steel <b>G-Clef Memento Award</b> by Tikariya’s School of Music. <i>(An SOTM winner cannot be chosen consecutively in the following month.)</i></p>
   </div>`;
 
-  h+=`<div class="c"><b>Singer of the Month</b>${somE.length?`<div class="tbl"><table><tr><th style="width:110px">Month</th><th>Winner</th><th>Declared</th></tr>${somE.slice(0,6).map(([m,n])=>`<tr><td><b>${e(fm(m))}</b></td><td><b>${e(n)}</b></td><td><span class="m">${somd[m]?fd(somd[m]):'-'}</span></td></tr>`).join('')}</table></div>`:'<p class="m">Not declared yet.</p>'}</div>`;
+  h+=`<div class="c"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Singer of the Month</b>${effSuper()?`<button class="pri" style="font-size:11px;padding:3px 8px" onclick="openEditSotmModal()">Edit SOTM</button>`:''}</div>${somE.length?`<div class="tbl"><table><tr><th style="width:110px">Month</th><th>Winner</th><th>Declared</th></tr>${somE.slice(0,6).map(([m,n])=>`<tr><td><b>${e(fm(m))}</b></td><td><b>${e(n)}</b></td><td><span class="m">${somd[m]?fd(somd[m]):'-'}</span></td></tr>`).join('')}</table></div>`:'<p class="m">Not declared yet.</p>'}</div>`;
 
   h+=`<div class="c"><b>Singers of the Day${lm?' since the Singer of the Month '+e(fm(lm))+(ld?' ('+fd(ld)+')':''):''}</b><p class="m" style="margin:2px 0 6px">Current SOTM qualification cycle.</p>${cyc.length?`<div class="tbl"><table><tr><th style="width:95px;min-width:95px">Date</th><th>Singer</th></tr>${cyc.map(x=>`<tr><td style="width:95px;min-width:95px"><span class="m">${fd(x.d)}</span></td><td>${nmL(x.l)}</td></tr>`).join('')}</table></div>`:'<p class="m">None yet in this new round.</p>'}</div>`;
 
@@ -5024,6 +5012,110 @@ function vSotd(){
 
   return h;
 }
+
+window.openEditSotmModal = () => {
+  if (!IS_SUPER || !PUB) return;
+  const somE = Object.entries(PUB.som || {}).sort().reverse();
+  const somd = PUB.somd || {};
+  const singers = [...new Set(((PUB && PUB.singers) || []).map(canonSinger).filter(Boolean))].sort();
+  const m = $('#custom-modal');
+  $('#custom-modal-body').innerHTML = `
+    <h3>Manage Singer of the Month</h3>
+    <div style="margin:8px 0">
+      ${somE.length ? somE.map(([ym, nm]) => `
+        <div class="row" style="justify-content:space-between;padding:5px 8px;background:var(--ac-light);border-radius:8px;margin-bottom:5px">
+          <span><b>${e(fm(ym))}</b> · ${e(nm)} <span class="m">(${somd[ym] ? e(fd(somd[ym])) : '-'})</span></span>
+          <button style="padding:2px 8px;font-size:11px;color:#dc2626;border-color:#fca5a5" onclick="deleteSotmMonthEntry('${e(ym)}')">Remove</button>
+        </div>
+      `).join('') : '<p class="m">No SOTM entries yet.</p>'}
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--bd)">
+      <b style="font-size:13px">Add / Update SOTM Month</b>
+      <label>Month<input type="month" id="es_month" value="${e(tdy().slice(0, 7))}"></label>
+      <label>Winner
+        <input id="es_singer" list="es_singer_dl" placeholder="SINGER NAME" style="text-transform:uppercase">
+        <datalist id="es_singer_dl">${singers.map(s => `<option value="${e(s)}">`).join('')}</datalist>
+      </label>
+      <label>Declared Date<input type="date" id="es_decl" value="${e(tdy())}"></label>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+      <button onclick="closeModal()">Close</button>
+      <button class="pri" onclick="saveSotmMonthEntry()">Save Entry</button>
+    </div>
+  `;
+  m.style.display = 'flex';
+};
+
+window.saveSotmMonthEntry = async () => {
+  if (!IS_SUPER) return;
+  const ym = String($('#es_month') ? $('#es_month').value : '').trim();
+  const winner = canonSinger($('#es_singer') ? $('#es_singer').value : '');
+  const declIso = normDate($('#es_decl') ? $('#es_decl').value : '') || tdy();
+  if (!/^\d{4}-\d{2}$/.test(ym) || !winner) {
+    showNotice('Select a valid month and winner name.');
+    return;
+  }
+  try {
+    const dataRef = doc(fs, 'pub', 'data');
+    const snap = await getDoc(dataRef);
+    const pData = snap.exists() ? snap.data() : { singers: [], sotd: [], som: {}, somd: {}, stars: {} };
+    const nextSom = { ...(pData.som || {}), [ym]: winner };
+    const nextSomd = { ...(pData.somd || {}), [ym]: declIso };
+    await updateDoc(dataRef, { som: nextSom, somd: nextSomd, ts: tdy() }).catch(() => setDoc(dataRef, { ...pData, som: nextSom, somd: nextSomd, ts: tdy() }));
+    await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
+    CONF = { ...(CONF || {}), sotmDec2026FixV2: true };
+
+    const latestYM = Object.keys(nextSom).sort().reverse()[0] || '';
+    if (latestYM === ym) {
+      const mLbl = formatYMToMonthLabel(ym);
+      const curJudge = (SOTM_RESULT && canonSinger(SOTM_RESULT.winner) === winner && SOTM_RESULT.judge) ? SOTM_RESULT.judge : 'Not Appointed';
+      const curRows = (SOTM_RESULT && canonSinger(SOTM_RESULT.winner) === winner && Array.isArray(SOTM_RESULT.rows)) ? SOTM_RESULT.rows : [];
+      const curVoters = (SOTM_RESULT && canonSinger(SOTM_RESULT.winner) === winner && SOTM_RESULT.votersCount) ? SOTM_RESULT.votersCount : 0;
+      const nextSotm = { monthLabel: mLbl, winner, judge: curJudge, declaredDate: fd(declIso), votersCount: curVoters, rows: curRows, updatedAt: Date.now() };
+      await setDoc(doc(fs, 'pub', 'sotm'), nextSotm);
+      SOTM_RESULT = nextSotm;
+    }
+
+    await load();
+    openEditSotmModal();
+    draw();
+    showNotice(`Saved ${winner} for ${fm(ym)} (declared ${fd(declIso)}).`, 'SOTM Updated');
+  } catch (err) {
+    showNotice('Failed to save SOTM: ' + (err.code || err.message), 'Error');
+  }
+};
+
+window.deleteSotmMonthEntry = async (ym) => {
+  if (!IS_SUPER || !ym) return;
+  try {
+    const dataRef = doc(fs, 'pub', 'data');
+    const snap = await getDoc(dataRef);
+    const pData = snap.exists() ? snap.data() : { som: {}, somd: {} };
+    const nextSom = { ...(pData.som || {}) };
+    const nextSomd = { ...(pData.somd || {}) };
+    delete nextSom[ym];
+    delete nextSomd[ym];
+    await setDoc(dataRef, { ...pData, som: nextSom, somd: nextSomd, ts: tdy() });
+    await setDoc(doc(fs, 'config', 'app'), { sotmDec2026FixV2: true }, { merge: true });
+    CONF = { ...(CONF || {}), sotmDec2026FixV2: true };
+
+    const latestYM = Object.keys(nextSom).sort().reverse()[0] || '';
+    if (latestYM && nextSom[latestYM]) {
+      const mLbl = formatYMToMonthLabel(latestYM);
+      const w = canonSinger(nextSom[latestYM]);
+      const dIso = nextSomd[latestYM] || '';
+      const nextSotm = { monthLabel: mLbl, winner: w, judge: 'Not Appointed', declaredDate: dIso ? fd(dIso) : mLbl, votersCount: 0, rows: [], updatedAt: Date.now() };
+      await setDoc(doc(fs, 'pub', 'sotm'), nextSotm);
+      SOTM_RESULT = nextSotm;
+    }
+
+    await load();
+    openEditSotmModal();
+    draw();
+  } catch (err) {
+    showNotice('Failed to remove SOTM entry: ' + (err.code || err.message), 'Error');
+  }
+};
 
 // ==========================================
 // SUPERADMIN RULES TAB & AUTOMATED STAR ENGINE
@@ -7921,8 +8013,9 @@ function vJudge() {
 
   const activeBv = SOTM_PANEL_CACHE && SOTM_PANEL_CACHE.activeBlindVote;
   const hasZoomLink = Boolean(CONF && normalizeZoomUrl(CONF.zoom));
+  const panelMonth = (SOTM_PANEL_CACHE && SOTM_PANEL_CACHE.monthLabel) ? String(SOTM_PANEL_CACHE.monthLabel).trim().toUpperCase() : '';
   const judgeNameCard = `<div class="c" style="border-left:4px solid #d97706;text-align:center;padding:9px 12px">
-    <div style="font-size:14.5px;font-weight:600;color:var(--fg);line-height:1.35">Our today's honorary Judge is <b style="color:var(--ac)">${e(honoraryJudgeName)}</b></div>
+    <div style="font-size:14.5px;font-weight:600;color:var(--fg);line-height:1.35">Our today's honorary Judge is <b style="color:var(--ac)">${e(honoraryJudgeName)}</b>${panelMonth ? ` <span class="badge-round" style="margin-left:4px;vertical-align:middle">${e(panelMonth)}</span>` : ''}</div>
     ${activeBv && activeBv.singer ? `<div class="m" style="margin-top:5px;font-size:12px;color:#b45309;font-weight:700">Live Now: ${e(canonSinger(activeBv.singer))} · Song ${normSotmRound(activeBv.round)}</div>` : ''}
     ${effSuper() ? `<div class="row" style="justify-content:center;gap:6px;margin-top:8px">
       <button style="padding:4px 9px;font-size:12px" onclick="openApprovedJudges()">Appoint Judge</button>
